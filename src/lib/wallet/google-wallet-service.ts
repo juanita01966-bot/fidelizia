@@ -1,5 +1,6 @@
 import { GoogleAuth } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
+import { getVerticalPreset, inferMerchantVertical } from '@/lib/presets/business-verticals';
 import type { Customer, Location, Merchant, WalletPass } from '@/types/domain';
 
 const WALLETOBJECTS_BASE = 'https://walletobjects.googleapis.com/walletobjects/v1';
@@ -7,13 +8,13 @@ const GOOGLE_PUSH_24H_LIMIT = 3;
 
 export const DEFAULT_HERO_IMAGE_URL =
   process.env.NEXT_PUBLIC_WALLET_HERO_IMAGE ||
-  'https://tmsdbjrzaggegfxkxfqz.supabase.co/storage/v1/object/public/wallet-assets/hero_card_canelo.png';
+  'https://fidelizia.app/api/v1/wallet/assets/default/hero.png';
 
 export const DEFAULT_PROGRAM_LOGO_URL =
   process.env.NEXT_PUBLIC_LOGO_URL ||
-  'https://tmsdbjrzaggegfxkxfqz.supabase.co/storage/v1/object/public/wallet-assets/logo_canelo.png';
+  'https://fidelizia.app/api/v1/wallet/assets/default/logo.png';
 
-export const DEFAULT_WALLET_HEX_BG = '#1c1007';
+export const DEFAULT_WALLET_HEX_BG = '#141418';
 
 export interface GoogleWalletResult {
   success: boolean;
@@ -60,6 +61,28 @@ export function isGoogleWalletConfigured(): boolean {
   );
 }
 
+function isPublicHttpsUrl(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getGoogleWalletDiagnostics() {
   const issuerId = getGoogleIssuerId();
   const email = getGoogleServiceAccountEmail();
@@ -67,6 +90,30 @@ export function getGoogleWalletDiagnostics() {
   const hasPrivateKey = Boolean(pk && pk.length > 50);
   const privateKeyValidFormat =
     pk.includes('-----BEGIN PRIVATE KEY-----') && pk.includes('-----END PRIVATE KEY-----');
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  const isPublicHttpsOrigin = isPublicHttpsUrl(appUrl);
+
+  const warnings: string[] = [];
+  if (!issuerId) {
+    warnings.push('Falta configurar GOOGLE_ISSUER_ID en las variables de entorno del servidor.');
+  }
+  if (!email) {
+    warnings.push('Falta configurar GOOGLE_SERVICE_ACCOUNT_EMAIL en el servidor.');
+  }
+  if (!hasPrivateKey) {
+    warnings.push('Falta configurar GOOGLE_PRIVATE_KEY (llave privada RSA de la cuenta de servicio).');
+  } else if (!privateKeyValidFormat) {
+    warnings.push('GOOGLE_PRIVATE_KEY no tiene formato PEM válido (-----BEGIN PRIVATE KEY-----).');
+  }
+  if (!appUrl) {
+    warnings.push(
+      'NEXT_PUBLIC_APP_URL no está definido. Google Wallet requiere una URL pública HTTPS para descargar el banner hero.png y logo.png dinámicos.'
+    );
+  } else if (!isPublicHttpsOrigin) {
+    warnings.push(
+      `NEXT_PUBLIC_APP_URL apunta a "${appUrl}" (entorno local o HTTP). Los servidores de Google Wallet NO pueden descargar hero.png ni logo.png desde localhost/HTTP; despliega en HTTPS o usa un túnel HTTPS público.`
+    );
+  }
 
   return {
     configured: Boolean(issuerId && email && hasPrivateKey && privateKeyValidFormat),
@@ -74,6 +121,9 @@ export function getGoogleWalletDiagnostics() {
     hasServiceAccountEmail: Boolean(email),
     hasPrivateKey,
     privateKeyValidFormat,
+    appUrl,
+    isPublicHttpsOrigin,
+    warnings,
   };
 }
 
@@ -144,15 +194,58 @@ function buildAllowedOrigins(requestOrigin?: string): string[] {
   return Array.from(new Set(validOrigins));
 }
 
-function resolveMerchantColors(merchant: Merchant): string {
-  return merchant.card_gradient?.from || merchant.brand_color || DEFAULT_WALLET_HEX_BG;
+function resolvePrimaryOrigin(requestOrigin?: string): string | null {
+  const candidates = [requestOrigin, process.env.NEXT_PUBLIC_APP_URL];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate.trim());
+      if (url.protocol === 'https:' || url.protocol === 'http:') {
+        return url.origin;
+      }
+    } catch {
+      // Ignore malformed origin values
+    }
+  }
+  return null;
 }
 
-function resolveProgramLogoUrl(merchant: Merchant): string {
+function getMerchantAssetVersion(merchant: Merchant): string {
+  const raw = merchant.updated_at || merchant.created_at || '';
+  const ts = Date.parse(raw);
+  return Number.isFinite(ts) ? String(ts) : '1';
+}
+
+function resolveMerchantColors(merchant: Merchant): string {
+  const preset = getVerticalPreset(inferMerchantVertical(merchant));
+  return merchant.card_gradient?.from || merchant.brand_color || preset.defaultBrandColor || DEFAULT_WALLET_HEX_BG;
+}
+
+function resolveProgramLogoUrl(merchant: Merchant, requestOrigin?: string): string {
   if (merchant.logo_url && /^https?:\/\/.+/.test(merchant.logo_url)) {
     return merchant.logo_url;
   }
+  const origin = resolvePrimaryOrigin(requestOrigin);
+  if (origin) {
+    const version = encodeURIComponent(getMerchantAssetVersion(merchant));
+    return `${origin}/api/v1/wallet/assets/${encodeURIComponent(merchant.slug)}/logo.png?v=${version}`;
+  }
   return DEFAULT_PROGRAM_LOGO_URL;
+}
+
+function resolveHeroImageUrl(
+  merchant: Merchant,
+  options?: { stamps?: number; needed?: number; tier?: string; requestOrigin?: string }
+): string {
+  const origin = resolvePrimaryOrigin(options?.requestOrigin);
+  if (!origin) {
+    return DEFAULT_HERO_IMAGE_URL;
+  }
+  const stamps = Math.max(0, options?.stamps ?? 0);
+  const total = Math.max(1, options?.needed ?? merchant.stamps_needed ?? 10);
+  const tier = encodeURIComponent((options?.tier || 'bronze').trim().toLowerCase());
+  const version = encodeURIComponent(getMerchantAssetVersion(merchant));
+  return `${origin}/api/v1/wallet/assets/${encodeURIComponent(merchant.slug)}/hero.png?stamps=${stamps}&needed=${total}&tier=${tier}&v=${version}`;
 }
 
 function mapLocationsPayload(locations: Location[]) {
@@ -164,16 +257,23 @@ function mapLocationsPayload(locations: Location[]) {
     }));
 }
 
-function buildLoyaltyClassPayload(merchant: Merchant, locations: Location[], includeReviewStatus: boolean) {
+function buildLoyaltyClassPayload(
+  merchant: Merchant,
+  locations: Location[],
+  includeReviewStatus: boolean,
+  requestOrigin?: string
+) {
   const classId = getGoogleClassId(merchant.slug);
   const hexBg = resolveMerchantColors(merchant);
-  const logoUrl = resolveProgramLogoUrl(merchant);
+  const logoUrl = resolveProgramLogoUrl(merchant, requestOrigin);
+  const heroUrl = resolveHeroImageUrl(merchant, { requestOrigin });
   const mappedLocations = mapLocationsPayload(locations);
+  const verticalPreset = getVerticalPreset(inferMerchantVertical(merchant));
 
   const payload: Record<string, unknown> = {
     id: classId,
     issuerName: merchant.name,
-    programName: `${merchant.name} · Club VIP`,
+    programName: `${merchant.name} · ${verticalPreset.label}`,
     programLogo: {
       sourceUri: { uri: logoUrl },
       contentDescription: {
@@ -181,7 +281,7 @@ function buildLoyaltyClassPayload(merchant: Merchant, locations: Location[], inc
       },
     },
     heroImage: {
-      sourceUri: { uri: DEFAULT_HERO_IMAGE_URL },
+      sourceUri: { uri: heroUrl },
       contentDescription: {
         defaultValue: { language: 'es-CO', value: `${merchant.name} Tarjeta Oficial` },
       },
@@ -197,33 +297,55 @@ function buildLoyaltyClassPayload(merchant: Merchant, locations: Location[], inc
   return payload;
 }
 
+function formatGoogleTierLabel(tier?: string): string {
+  switch ((tier || 'bronze').toLowerCase()) {
+    case 'champion':
+      return 'Champion VIP';
+    case 'gold':
+      return 'Oro Prestige';
+    case 'silver':
+      return 'Plata Elite';
+    case 'bronze':
+    default:
+      return 'Bronce Classic';
+  }
+}
+
+function formatOpeningHoursSummary(openingHours: Merchant['opening_hours']): string | null {
+  if (!openingHours || typeof openingHours !== 'object' || Array.isArray(openingHours)) {
+    return null;
+  }
+  const entries = Object.entries(openingHours as Record<string, unknown>)
+    .filter(([, val]) => typeof val === 'string' && val.trim().length > 0)
+    .slice(0, 3)
+    .map(([day, val]) => `${day}: ${String(val).trim()}`);
+  return entries.length > 0 ? entries.join(' · ') : null;
+}
+
 function buildPointsFields(pass: WalletPass, merchant: Merchant, customer?: Customer) {
   const totalStamps = Math.max(1, merchant.stamps_needed || 10);
   const currentStamps = Math.max(0, pass.current_stamps || 0);
   const isRewardReady = currentStamps >= totalStamps;
-  const filledIcons = '⭐'.repeat(Math.min(currentStamps, totalStamps));
-  const emptyIcons = '⚪'.repeat(Math.max(0, totalStamps - currentStamps));
-  const stampsVisual = `${filledIcons}${emptyIcons}`;
+  const remaining = Math.max(0, totalStamps - currentStamps);
   const rewardLabel = customer?.custom_reward || merchant.reward_description || 'Premio de Autor';
 
   return {
     totalStamps,
     currentStamps,
     isRewardReady,
+    rewardLabel,
     loyaltyPoints: {
-      label: isRewardReady ? '🎉 ¡PREMIO DESBLOQUEADO!' : `Progreso de Sellos (${currentStamps}/${totalStamps})`,
+      label: isRewardReady ? 'PREMIO LISTO' : 'SELLOS',
       balance: {
-        string: isRewardReady
-          ? `🏆 ${currentStamps}/${totalStamps} SELLOS COMPLETOS`
-          : `${stampsVisual} (${currentStamps}/${totalStamps})`,
+        string: `${currentStamps} / ${totalStamps}`,
       },
     },
     secondaryLoyaltyPoints: {
-      label: isRewardReady ? 'Premio en Caja' : 'Meta de Recompensa',
+      label: isRewardReady ? 'RECOMPENSA DISPONIBLE' : 'RECOMPENSA',
       balance: {
         string: isRewardReady
           ? rewardLabel
-          : `${Math.max(0, totalStamps - currentStamps)} sellos restantes para: ${rewardLabel}`,
+          : `${rewardLabel} (${remaining} rest.)`,
       },
     },
   };
@@ -244,13 +366,41 @@ function extractGoogleError(err: unknown): { status?: number; message: string; i
   return { status, message: apiMessage, isQuotaError };
 }
 
+function formatGoogleApiError(
+  parsed: { status?: number; message: string; isQuotaError: boolean },
+  context: { serialNumber?: string; operation: 'class' | 'sync' | 'push' }
+): string {
+  if (parsed.status === 404) {
+    if (context.operation === 'class') {
+      return 'La clase de lealtad (LoyaltyClass) no existe todavía en Google Wallet (HTTP 404).';
+    }
+    const serialLabel = context.serialNumber ? ` (${context.serialNumber})` : '';
+    return `El pase${serialLabel} aún no ha sido guardado en Google Wallet del cliente (HTTP 404). El cliente debe abrir primero el botón "Agregar a Google Wallet" y guardar su tarjeta en el teléfono antes de recibir actualizaciones o notificaciones push.`;
+  }
+
+  if (parsed.status === 429 || parsed.isQuotaError) {
+    return 'Límite de cuota de Google Wallet alcanzado (HTTP 429). Google permite máximo 3 notificaciones push con alerta cada 24 horas por pase; intenta más tarde o usa actualización silenciosa.';
+  }
+
+  if (parsed.status === 403) {
+    return 'Permiso denegado por Google Wallet (HTTP 403). Verifica en Google Pay & Wallet Console que la cuenta de servicio tenga rol de Desarrollador/Administrador sobre el Issuer ID, que la API esté habilitada y que la cuenta no esté bloqueada por restricciones de Modo Demo.';
+  }
+
+  if (parsed.status === 401) {
+    return 'Error de autenticación con Google Wallet (HTTP 401). Verifica GOOGLE_SERVICE_ACCOUNT_EMAIL y GOOGLE_PRIVATE_KEY en las variables de entorno del servidor.';
+  }
+
+  return `Google Wallet API (${parsed.status || 'Error'}): ${parsed.message}`;
+}
+
 /**
  * Garantiza que exista la LoyaltyClass en Google Wallet.
  * En creación usa reviewStatus='UNDER_REVIEW'; en actualización (PATCH) NUNCA sobreescribe reviewStatus.
  */
 export async function ensureGoogleLoyaltyClass(
   merchant: Merchant,
-  locations: Location[] = []
+  locations: Location[] = [],
+  requestOrigin?: string
 ): Promise<GoogleWalletResult> {
   if (!isGoogleWalletConfigured()) {
     return {
@@ -275,7 +425,7 @@ export async function ensureGoogleLoyaltyClass(
       'programName',
       ...(locations.length > 0 ? ['locations'] : []),
     ].join(',');
-    const patchPayload = buildLoyaltyClassPayload(merchant, locations, false);
+    const patchPayload = buildLoyaltyClassPayload(merchant, locations, false, requestOrigin);
     await client.request({
       url: `${classUrl}?updateMask=${updateMask}`,
       method: 'PATCH',
@@ -285,15 +435,28 @@ export async function ensureGoogleLoyaltyClass(
   } catch (err: unknown) {
     const parsed = extractGoogleError(err);
     if (parsed.status === 404) {
-      const createPayload = buildLoyaltyClassPayload(merchant, locations, true);
-      await client.request({
-        url: `${WALLETOBJECTS_BASE}/loyaltyClass`,
-        method: 'POST',
-        data: createPayload,
-      });
-      return { success: true, status: 200 };
+      try {
+        const createPayload = buildLoyaltyClassPayload(merchant, locations, true, requestOrigin);
+        await client.request({
+          url: `${WALLETOBJECTS_BASE}/loyaltyClass`,
+          method: 'POST',
+          data: createPayload,
+        });
+        return { success: true, status: 200 };
+      } catch (createErr: unknown) {
+        const createParsed = extractGoogleError(createErr);
+        return {
+          success: false,
+          status: createParsed.status,
+          error: formatGoogleApiError(createParsed, { operation: 'class' }),
+        };
+      }
     }
-    return { success: false, status: parsed.status, error: parsed.message };
+    return {
+      success: false,
+      status: parsed.status,
+      error: formatGoogleApiError(parsed, { operation: 'class' }),
+    };
   }
 }
 
@@ -308,6 +471,7 @@ export async function updateGoogleLoyaltyClassDesign(
     issuerName?: string;
     programName?: string;
     heroImageUrl?: string;
+    requestOrigin?: string;
   }
 ): Promise<GoogleWalletResult & { hexBackgroundColor?: string }> {
   const hexBg = options?.hexBackgroundColor || resolveMerchantColors(merchant);
@@ -325,16 +489,18 @@ export async function updateGoogleLoyaltyClassDesign(
   const auth = getGoogleAuth();
   const client = await auth.getClient();
 
+  const verticalPreset = getVerticalPreset(inferMerchantVertical(merchant));
   const issuerName = options?.issuerName || merchant.name;
-  const programName = options?.programName || `${merchant.name} · Club VIP`;
-  const heroImageUrl = options?.heroImageUrl || DEFAULT_HERO_IMAGE_URL;
+  const programName = options?.programName || `${merchant.name} · ${verticalPreset.label}`;
+  const heroImageUrl =
+    options?.heroImageUrl || resolveHeroImageUrl(merchant, { requestOrigin: options?.requestOrigin });
 
   const patchPayload = {
     hexBackgroundColor: hexBg,
     issuerName,
     programName,
     programLogo: {
-      sourceUri: { uri: resolveProgramLogoUrl(merchant) },
+      sourceUri: { uri: resolveProgramLogoUrl(merchant, options?.requestOrigin) },
       contentDescription: {
         defaultValue: { language: 'es-CO', value: `${issuerName} Logo` },
       },
@@ -357,10 +523,15 @@ export async function updateGoogleLoyaltyClassDesign(
   } catch (err: unknown) {
     const parsed = extractGoogleError(err);
     if (parsed.status === 404) {
-      const ensured = await ensureGoogleLoyaltyClass(merchant, locations);
+      const ensured = await ensureGoogleLoyaltyClass(merchant, locations, options?.requestOrigin);
       return { ...ensured, hexBackgroundColor: hexBg };
     }
-    return { success: false, status: parsed.status, error: parsed.message, hexBackgroundColor: hexBg };
+    return {
+      success: false,
+      status: parsed.status,
+      error: formatGoogleApiError(parsed, { operation: 'class' }),
+      hexBackgroundColor: hexBg,
+    };
   }
 }
 
@@ -382,8 +553,17 @@ export async function generateGoogleWalletSaveUrl(
 
   // Intentar asegurar la clase en Google API antes de emitir el JWT (sin bloquear si el mock/red responde luego)
   try {
-    await ensureGoogleLoyaltyClass(merchant, locations);
+    const classResult = await ensureGoogleLoyaltyClass(merchant, locations, requestOrigin);
+    if (!classResult.success && !classResult.simulated) {
+      if (classResult.status === 403 || classResult.status === 401) {
+        throw new Error(classResult.error || 'Error de permisos en Google Wallet.');
+      }
+      console.warn('[Google Wallet] Advertencia al pre-verificar LoyaltyClass:', classResult.error);
+    }
   } catch (err) {
+    if (err instanceof Error && /HTTP 403|HTTP 401/.test(err.message)) {
+      throw err;
+    }
     console.warn('[Google Wallet] No se pudo pre-verificar LoyaltyClass:', err);
   }
 
@@ -392,12 +572,53 @@ export async function generateGoogleWalletSaveUrl(
   const points = buildPointsFields(pass, merchant, customer);
   const mappedLocations = mapLocationsPayload(locations);
   const primaryLoc = locations.find((l) => l.is_active) || locations[0];
+  const verticalPreset = getVerticalPreset(inferMerchantVertical(merchant));
+  const tierLabel = formatGoogleTierLabel(customer.loyalty_tier);
+  const hoursSummary = formatOpeningHoursSummary(merchant.opening_hours);
+  const dynamicHeroUrl = resolveHeroImageUrl(merchant, {
+    stamps: points.currentStamps,
+    needed: points.totalStamps,
+    tier: customer.loyalty_tier || 'bronze',
+    requestOrigin,
+  });
+
+  const vipDetails: string[] = [`Nivel actual: ${tierLabel}.`];
+  if (customer.custom_reward) {
+    vipDetails.push(`Beneficio personalizado: ${customer.custom_reward}.`);
+  }
+  if (customer.discount_percentage && customer.discount_percentage > 0) {
+    vipDetails.push(`Descuento permanente: ${customer.discount_percentage}% OFF.`);
+  }
+  if (!customer.custom_reward && !(customer.discount_percentage && customer.discount_percentage > 0)) {
+    vipDetails.push(verticalPreset.shortDesc);
+  }
+
+  const locationParts: string[] = [];
+  if (primaryLoc?.address) {
+    locationParts.push(primaryLoc.address);
+  }
+  if (hoursSummary) {
+    locationParts.push(`Horario: ${hoursSummary}`);
+  }
+  locationParts.push('Presenta tu código QR en caja para sumar sellos.');
 
   const textModules = [
     {
-      id: 'sede_principal',
-      header: primaryLoc ? primaryLoc.name : merchant.name,
-      body: `${primaryLoc ? `${primaryLoc.address}. ` : ''}Meta: ${points.totalStamps} sellos para ${customer.custom_reward || merchant.reward_description}. Presenta este código en caja.`,
+      id: 'recompensa',
+      header: `Recompensa · ${verticalPreset.label}`,
+      body: points.isRewardReady
+        ? `¡Premio desbloqueado! Reclama en caja: ${points.rewardLabel}.`
+        : `Acumula ${points.totalStamps} sellos para recibir: ${points.rewardLabel}. Llevas ${points.currentStamps} de ${points.totalStamps}.`,
+    },
+    {
+      id: 'beneficio_vip',
+      header: `Membresía ${tierLabel}`,
+      body: vipDetails.join(' '),
+    },
+    {
+      id: 'sede_horarios',
+      header: primaryLoc ? primaryLoc.name : `${merchant.name} · Sede`,
+      body: locationParts.join(' · '),
     },
   ];
 
@@ -407,11 +628,11 @@ export async function generateGoogleWalletSaveUrl(
     merchant.reward_milestones.length > 0
   ) {
     const milestonesText = merchant.reward_milestones
-      .map((m) => `• Sello #${m.stamp_number}: ${m.reward}`)
-      .join('\n');
+      .map((m) => `Sello #${m.stamp_number}: ${m.reward}`)
+      .join(' | ');
     textModules.push({
       id: 'escalera_premios',
-      header: '🎁 Escalera de Premios por Hitos',
+      header: 'Escalera de Premios',
       body: milestonesText,
     });
   }
@@ -423,7 +644,7 @@ export async function generateGoogleWalletSaveUrl(
     accountId: pass.pass_serial_number,
     accountName: customer.full_name,
     heroImage: {
-      sourceUri: { uri: DEFAULT_HERO_IMAGE_URL },
+      sourceUri: { uri: dynamicHeroUrl },
       contentDescription: {
         defaultValue: { language: 'es-CO', value: `${merchant.name} Tarjeta Oficial` },
       },
@@ -439,7 +660,7 @@ export async function generateGoogleWalletSaveUrl(
     ...(mappedLocations.length > 0 ? { locations: mappedLocations } : {}),
   };
 
-  const loyaltyClass = buildLoyaltyClassPayload(merchant, locations, true);
+  const loyaltyClass = buildLoyaltyClassPayload(merchant, locations, true, requestOrigin);
   const origins = buildAllowedOrigins(requestOrigin);
 
   const claims = {
@@ -453,8 +674,15 @@ export async function generateGoogleWalletSaveUrl(
     },
   };
 
-  const token = jwt.sign(claims, getGooglePrivateKey(), { algorithm: 'RS256' });
-  return `https://pay.google.com/gp/v/save/${token}`;
+  try {
+    const token = jwt.sign(claims, getGooglePrivateKey(), { algorithm: 'RS256' });
+    return `https://pay.google.com/gp/v/save/${token}`;
+  } catch (signErr: unknown) {
+    const detail = signErr instanceof Error ? signErr.message : 'Error de firma RS256';
+    throw new Error(
+      `No se pudo firmar el enlace de Google Wallet: verifica que GOOGLE_PRIVATE_KEY tenga formato PEM válido (${detail}).`
+    );
+  }
 }
 
 /**
@@ -464,7 +692,7 @@ export async function generateGoogleWalletSaveUrl(
 export async function syncGooglePassStamps(
   pass: WalletPass,
   merchant: Merchant,
-  options?: { customer?: Customer; notify?: boolean }
+  options?: { customer?: Customer; notify?: boolean; requestOrigin?: string }
 ): Promise<GoogleWalletResult> {
   if (!isGoogleWalletConfigured()) {
     return {
@@ -477,12 +705,18 @@ export async function syncGooglePassStamps(
   const objectId = getGoogleObjectId(pass.pass_serial_number);
   const points = buildPointsFields(pass, merchant, options?.customer);
   const shouldNotify = options?.notify !== false;
+  const dynamicHeroUrl = resolveHeroImageUrl(merchant, {
+    stamps: points.currentStamps,
+    needed: points.totalStamps,
+    tier: options?.customer?.loyalty_tier || 'bronze',
+    requestOrigin: options?.requestOrigin,
+  });
   const url = `${WALLETOBJECTS_BASE}/loyaltyObject/${encodeURIComponent(objectId)}?updateMask=loyaltyPoints,secondaryLoyaltyPoints,heroImage,state`;
 
   const patchPayload: Record<string, unknown> = {
     state: pass.status === 'active' ? 'ACTIVE' : 'INACTIVE',
     heroImage: {
-      sourceUri: { uri: DEFAULT_HERO_IMAGE_URL },
+      sourceUri: { uri: dynamicHeroUrl },
       contentDescription: {
         defaultValue: { language: 'es-CO', value: `${merchant.name} Tarjeta Oficial` },
       },
@@ -507,10 +741,10 @@ export async function syncGooglePassStamps(
       success: false,
       status: parsed.status,
       notSavedYet: parsed.status === 404,
-      error:
-        parsed.status === 404
-          ? `El pase (${pass.pass_serial_number}) aún no ha sido guardado en Google Wallet del cliente.`
-          : `Google Wallet API (${parsed.status || 'Error'}): ${parsed.message}`,
+      error: formatGoogleApiError(parsed, {
+        serialNumber: pass.pass_serial_number,
+        operation: 'sync',
+      }),
     };
   }
 }
@@ -584,7 +818,10 @@ export async function sendGoogleWalletNotification(
         success: false,
         status: parsed.status,
         notSavedYet: parsed.status === 404,
-        error: `Google Wallet API (${parsed.status || 'Error'}): ${parsed.message}`,
+        error: formatGoogleApiError(parsed, {
+          serialNumber: pass.pass_serial_number,
+          operation: 'push',
+        }),
       };
     }
   }
@@ -615,14 +852,19 @@ export async function sendGoogleWalletNotification(
           status: 200,
           quotaFallback: true,
           incrementedQuota: false,
-          warning: 'Límite 24h de Google Wallet alcanzado: mensaje agregado como TEXT silencioso.',
+          warning:
+            'Límite de 3 notificaciones push/24h de Google Wallet alcanzado (HTTP 429): mensaje agregado como TEXT silencioso en el pase.',
         };
       } catch (retryErr: unknown) {
         const retryParsed = extractGoogleError(retryErr);
         return {
           success: false,
           status: retryParsed.status,
-          error: `Google Wallet API (${retryParsed.status || 'Error'}): ${retryParsed.message}`,
+          notSavedYet: retryParsed.status === 404,
+          error: formatGoogleApiError(retryParsed, {
+            serialNumber: pass.pass_serial_number,
+            operation: 'push',
+          }),
         };
       }
     }
@@ -631,10 +873,10 @@ export async function sendGoogleWalletNotification(
       success: false,
       status: parsed.status,
       notSavedYet: parsed.status === 404,
-      error:
-        parsed.status === 404
-          ? `El pase (${pass.pass_serial_number}) aún no ha sido guardado en Google Wallet del cliente.`
-          : `Google Wallet API (${parsed.status || 'Error'}): ${parsed.message}`,
+      error: formatGoogleApiError(parsed, {
+        serialNumber: pass.pass_serial_number,
+        operation: 'push',
+      }),
     };
   }
 }

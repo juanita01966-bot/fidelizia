@@ -28,13 +28,11 @@ import {
   Palette, 
   KeyRound, 
   Filter, 
-  Check, 
   ShieldAlert, 
   CreditCard,
   UserCheck,
   Cpu,
   Layers,
-  Sparkle,
   Square,
   SlidersHorizontal,
   Award,
@@ -63,12 +61,18 @@ import {
   LoyaltyTier, 
   Employee, 
   CardPattern,
+  BusinessVerticalId,
   LoyaltyProgramMode,
   CardMorphology,
   CardGradientConfig,
   RewardMilestone
 } from '@/types/domain';
 import { LivePassPreview } from '@/components/passes/LivePassPreview';
+import {
+  BUSINESS_VERTICAL_LIST,
+  getVerticalPreset,
+  inferMerchantVertical,
+} from '@/lib/presets/business-verticals';
 import { ReservationsCalendarView } from './ReservationsCalendarView';
 import { formatCurrency, cn } from '@/lib/utils';
 import { soundEngine } from '@/lib/audio/sound-effects';
@@ -143,10 +147,33 @@ export function UnifiedDashboard() {
   const [pushTargetMode, setPushTargetMode] = useState<'individual' | 'segment'>('individual');
   const [selectedPushCustomerId, setSelectedPushCustomerId] = useState<string | null>(null);
   const [pushSelectedSegment, setPushSelectedSegment] = useState<'all' | 'champion' | 'loyal' | 'at_risk'>('all');
-  const [pushTitle, setPushTitle] = useState('☕ ¡2x1 en Bebidas de Especialidad!');
-  const [pushMessage, setPushMessage] = useState('¡Presenta tu pase digital en barra y disfruta 2x1 en toda nuestra carta de cafés y bebidas frías! Válido hoy.');
+  const initialVerticalPreset = getVerticalPreset(inferMerchantVertical(store.merchant));
+  const [pushTitle, setPushTitle] = useState(initialVerticalPreset.pushTemplates[0].title);
+  const [pushMessage, setPushMessage] = useState(initialVerticalPreset.pushTemplates[0].message);
   const [pushCustomerSearch, setPushCustomerSearch] = useState('');
   const [isSendingPushNotification, setIsSendingPushNotification] = useState(false);
+  const [pushDeliveryError, setPushDeliveryError] = useState<string | null>(null);
+  const [walletDiagnostics, setWalletDiagnostics] = useState<{
+    googleWallet?: {
+      configured: boolean;
+      hasIssuerId?: boolean;
+      hasServiceAccountEmail?: boolean;
+      hasPrivateKey?: boolean;
+      privateKeyValidFormat?: boolean;
+    };
+    appleWallet?: {
+      configured: boolean;
+      hasPassTypeId?: boolean;
+      hasTeamId?: boolean;
+      hasSignerCert?: boolean;
+      hasSignerKey?: boolean;
+      hasWwdrCert?: boolean;
+      isHttpsWebService?: boolean;
+      registeredDevicesCount?: number;
+    };
+    registeredAppleDevices?: number;
+    warnings?: string[];
+  } | null>(null);
   const [pushHistoryLog, setPushHistoryLog] = useState<Array<{
     id: string;
     targetName: string;
@@ -157,38 +184,27 @@ export function UnifiedDashboard() {
     passType: string;
   }>>([]);
 
-  const PUSH_TEMPLATES = [
-    {
-      id: '2x1-cafe',
-      label: '☕ 2x1 Café de Especialidad',
-      title: '☕ ¡2x1 en Bebidas de Especialidad!',
-      message: '¡Presenta tu pase digital en barra y disfruta 2x1 en toda nuestra carta de cafés y bebidas frías! Válido hoy.',
-    },
-    {
-      id: '2x1-croissant',
-      label: '🥐 2x1 en Repostería',
-      title: '🥐 ¡2x1 en Repostería Francesa!',
-      message: '¡Hoy 2x1 en croissants de mantequilla y repostería artesanal horneada en casa! Muestra este pase en caja.',
-    },
-    {
-      id: 'double-stamps',
-      label: '⭐ Doble Sello Hoy',
-      title: '⭐ ¡Doble Sello en tu Visita!',
-      message: `¡Hoy cada consumo en ${merchant.name || 'nuestro local'} te otorga 2 sellos en lugar de 1! Avanza más rápido hacia tu recompensa.`,
-    },
-    {
-      id: 'free-reward',
-      label: '🎁 Cortesía en Barra',
-      title: '🎁 ¡Tienes una Cortesía Reservada!',
-      message: '¡Te tenemos una degustación especial o shot de espresso reservado a tu nombre en barra! Válido hoy.',
-    },
-    {
-      id: 'custom',
-      label: '✍️ Personalizado',
-      title: `✨ ¡Sorpresa Especial en ${merchant.name || 'Tu Negocio'}!`,
-      message: 'Tenemos algo preparado especialmente para ti. Presenta tu tarjeta de cliente frecuente en barra.',
-    },
-  ];
+  const [businessVerticalInput, setBusinessVerticalInput] = useState<BusinessVerticalId>(
+    inferMerchantVertical(store.merchant)
+  );
+
+  const PUSH_TEMPLATES = useMemo(() => {
+    const preset = getVerticalPreset(businessVerticalInput);
+    return [
+      ...preset.pushTemplates.map((tpl) => ({
+        id: tpl.id,
+        label: tpl.title,
+        title: tpl.title,
+        message: tpl.message,
+      })),
+      {
+        id: 'custom',
+        label: '✍️ Personalizado',
+        title: `✨ ¡Sorpresa Especial en ${merchant.name || 'Tu Negocio'}!`,
+        message: 'Tenemos algo preparado especialmente para ti. Presenta tu tarjeta de cliente frecuente en caja.',
+      },
+    ];
+  }, [businessVerticalInput, merchant.name]);
 
   // Umbrales de Rangos (Tiers)
   const [tierConfig, setTierConfig] = useState<TierConfig>(
@@ -280,6 +296,23 @@ export function UnifiedDashboard() {
     };
   }, [sessionManager]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/v1/notifications/push', {
+      cache: 'no-store',
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((diag) => {
+        if (diag) setWalletDiagnostics(diag);
+      })
+      .catch(() => {
+        // Ignore abort
+      });
+    return () => controller.abort();
+  }, []);
+
   // Sincronización con Supabase vía endpoint autenticado /api/v1/admin/overview
   const [isSyncingRemote, setIsSyncingRemote] = useState(false);
   const isFetchingRef = useRef(false);
@@ -346,6 +379,7 @@ export function UnifiedDashboard() {
           if (m.card_gradient) setCardGradientInput(m.card_gradient);
           if (m.reward_milestones) setRewardMilestonesInput(m.reward_milestones);
           if (m.brand_color) setBrandColorInput(m.brand_color);
+          if (m.business_vertical) setBusinessVerticalInput(inferMerchantVertical(m));
           if (m.stamps_needed) setStampsNeededInput(m.stamps_needed);
           if (m.reward_description) setRewardDescInput(m.reward_description);
           if (typeof m.cooldown_hours === 'number') setCooldownHoursInput(m.cooldown_hours);
@@ -502,9 +536,6 @@ export function UnifiedDashboard() {
       toast.error('Acceso denegado: Solo el Administrador puede configurar beneficios.');
       return;
     }
-    const pass = passes.find((p) => p.customer_id === customer.id);
-    const rewardsRedeemed = pass?.total_rewards_redeemed || 0;
-    const tier = customer.loyalty_tier || calculateCustomerTier(rewardsRedeemed, tierConfig);
 
     setEditingCustomer(customer);
     setBenefitReward(customer.custom_reward || '');
@@ -647,6 +678,7 @@ export function UnifiedDashboard() {
       : null;
 
     setIsSendingPushNotification(true);
+    setPushDeliveryError(null);
     const toastId = toast.loading(
       pushTargetMode === 'individual'
         ? `Enviando notificación push a la Wallet de ${effectiveTargetCustomer?.full_name || 'cliente'}...`
@@ -680,7 +712,16 @@ export function UnifiedDashboard() {
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.message || data.error || 'Error al emitir la notificación push');
+        let actionableMsg = data.message || data.error || 'Error al emitir la notificación push';
+        if (res.status === 404) {
+          actionableMsg =
+            '404 · No hay pases activos para este destinatario o aún no guarda la tarjeta en su Wallet.';
+        } else if (res.status === 429) {
+          actionableMsg =
+            '429 · Límite de envíos alcanzado (rate limit o cuota diaria de 3 alertas/24h en Google Wallet).';
+        }
+        setPushDeliveryError(actionableMsg);
+        throw new Error(actionableMsg);
       }
 
       const googleDelivered = data.googleWalletDelivered ?? 0;
@@ -754,6 +795,7 @@ export function UnifiedDashboard() {
   // 5. GUARDAR DISEÑO ULTRA-PREMIUM DE TARJETA EN CALIENTE (CON SINCRONIZACIÓN EN GOOGLE & APPLE WALLET)
   const handleSaveCardDesign = async () => {
     const payload = {
+      business_vertical: businessVerticalInput,
       brand_color: brandColorInput,
       stamps_needed: Number(stampsNeededInput),
       reward_description: rewardDescInput.trim(),
@@ -812,13 +854,28 @@ export function UnifiedDashboard() {
       return;
     }
 
+    const resolveMilestoneIcon = (val: string): NonNullable<RewardMilestone['icon']> => {
+      switch (val) {
+        case 'coffee':
+        case 'gift':
+        case 'cookie':
+        case 'sparkles':
+        case 'percent':
+        case 'star':
+        case 'cup':
+          return val;
+        default:
+          return 'star';
+      }
+    };
+
     const updated = [
       ...rewardMilestonesInput,
       {
         id: `ms-${Date.now()}`,
         stamp_number: stampNum,
         reward: newMilestoneReward.trim(),
-        icon: (newMilestoneIcon as any) || 'coffee',
+        icon: resolveMilestoneIcon(newMilestoneIcon),
       },
     ].sort((a, b) => a.stamp_number - b.stamp_number);
 
@@ -1300,7 +1357,13 @@ export function UnifiedDashboard() {
                 </p>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Link href="/demo" className="text-xs">
+                  <Button variant="tactical" size="sm" className="border-purple-500/40 text-purple-200 hover:bg-purple-500/20">
+                    <Sparkles className="w-3.5 h-3.5 mr-1 text-champagne" />
+                    Modo Demo Ventas
+                  </Button>
+                </Link>
                 <Link href={`/scanner/${merchant.slug || 'cafe-canelo'}`} className="text-xs">
                   <Button variant="primary" size="sm" className="shadow-glow-purple">
                     <QrCode className="w-3.5 h-3.5 mr-1" />
@@ -2193,6 +2256,125 @@ export function UnifiedDashboard() {
               </div>
             </div>
 
+            {/* Estado Real de Notificaciones Wallet */}
+            <div className="rounded-2xl border border-white/10 bg-surface-200/70 p-4 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="flex items-start gap-3">
+                  {walletDiagnostics?.googleWallet?.configured ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="text-xs space-y-1">
+                    <p className="font-semibold text-white">
+                      Estado Real · Google Wallet:{' '}
+                      <span className={walletDiagnostics?.googleWallet?.configured ? 'text-emerald-400' : 'text-amber-300'}>
+                        {walletDiagnostics?.googleWallet?.configured ? 'Configurado' : 'Credenciales Incompletas'}
+                      </span>
+                    </p>
+                    <p className="text-zinc-400">
+                      Issuer ID: {walletDiagnostics?.googleWallet?.hasIssuerId ? 'OK' : 'Falta'} · Service Account:{' '}
+                      {walletDiagnostics?.googleWallet?.hasServiceAccountEmail ? 'OK' : 'Falta'} · Llave PEM:{' '}
+                      {walletDiagnostics?.googleWallet?.privateKeyValidFormat ? 'Válida' : 'Revisar'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  {walletDiagnostics?.appleWallet?.configured ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="text-xs space-y-1">
+                    <p className="font-semibold text-white">
+                      Estado Real · Apple Wallet APNs:{' '}
+                      <span className={walletDiagnostics?.appleWallet?.configured ? 'text-emerald-400' : 'text-amber-300'}>
+                        {walletDiagnostics?.appleWallet?.configured ? 'Configurado' : 'Certificados Pendientes'}
+                      </span>
+                    </p>
+                    <p className="text-zinc-400">
+                      HTTPS WebService: {walletDiagnostics?.appleWallet?.isHttpsWebService ? 'Activo' : 'Inactivo/HTTP'} · Dispositivos iOS registrados:{' '}
+                      {typeof (walletDiagnostics?.appleWallet?.registeredDevicesCount ?? walletDiagnostics?.registeredAppleDevices) === 'number'
+                        ? (walletDiagnostics?.appleWallet?.registeredDevicesCount ?? walletDiagnostics?.registeredAppleDevices)
+                        : `${passes.filter((p) => p.pass_type === 'apple').length} pases`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const warnings: string[] = [];
+                if (Array.isArray(walletDiagnostics?.warnings)) {
+                  warnings.push(...walletDiagnostics.warnings);
+                }
+                if (walletDiagnostics?.appleWallet) {
+                  if (!walletDiagnostics.appleWallet.isHttpsWebService) {
+                    warnings.push(
+                      'Apple Wallet (HTTPS requerido): El servidor actual opera en localhost/HTTP. iOS requiere un dominio HTTPS público para registrar dispositivos y recibir push APNs.'
+                    );
+                  }
+                  if (!walletDiagnostics.appleWallet.configured) {
+                    const missingApple: string[] = [];
+                    if (walletDiagnostics.appleWallet.hasPassTypeId === false) missingApple.push('APPLE_PASS_TYPE_ID');
+                    if (walletDiagnostics.appleWallet.hasTeamId === false) missingApple.push('APPLE_TEAM_ID');
+                    if (!walletDiagnostics.appleWallet.hasWwdrCert) missingApple.push('APPLE_WWDR_CERT_BASE64');
+                    if (!walletDiagnostics.appleWallet.hasSignerCert) missingApple.push('APPLE_SIGNER_CERT_BASE64');
+                    if (walletDiagnostics.appleWallet.hasSignerKey === false) missingApple.push('APPLE_SIGNER_KEY_BASE64');
+                    warnings.push(
+                      `Certificados Apple Wallet pendientes: configura ${missingApple.join(', ') || 'certificados Apple .p12/WWDR'} para firmar .pkpass y enviar APNs.`
+                    );
+                  } else if (
+                    (walletDiagnostics.appleWallet.registeredDevicesCount ?? walletDiagnostics.registeredAppleDevices) === 0
+                  ) {
+                    warnings.push(
+                      'Apple Wallet: 0 dispositivos iOS registrados aún. Instala el .pkpass en un iPhone para activar push APNs.'
+                    );
+                  }
+                }
+                if (walletDiagnostics?.googleWallet && !walletDiagnostics.googleWallet.configured) {
+                  const missingGoogle: string[] = [];
+                  if (!walletDiagnostics.googleWallet.hasIssuerId) missingGoogle.push('GOOGLE_ISSUER_ID');
+                  if (!walletDiagnostics.googleWallet.hasServiceAccountEmail) missingGoogle.push('GOOGLE_SERVICE_ACCOUNT_EMAIL');
+                  if (!walletDiagnostics.googleWallet.privateKeyValidFormat) missingGoogle.push('GOOGLE_PRIVATE_KEY (PEM válido)');
+                  warnings.push(`Google Wallet incompleto: falta configurar ${missingGoogle.join(', ')}.`);
+                }
+                const uniqueWarnings = [...new Set(warnings)];
+                if (uniqueWarnings.length === 0) return null;
+
+                return (
+                  <div className="space-y-2 border-t border-white/10 pt-3">
+                    {uniqueWarnings.map((warning, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                        <span>{warning}</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              <div className="rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-[11px] text-zinc-400 space-y-1">
+                <p className="font-semibold text-zinc-200">Guía rápida de entrega Google Wallet (404 / 429):</p>
+                <p>
+                  <strong className="text-zinc-200">404:</strong> El cliente aún no guarda la tarjeta en Google Wallet (debe abrir su enlace y tocar &ldquo;Guardar&rdquo;).
+                </p>
+                <p>
+                  <strong className="text-zinc-200">429:</strong> Cuota diaria de 3 notificaciones/24h de Google Wallet alcanzada; se aplicará actualización silenciosa en el pase.
+                </p>
+              </div>
+            </div>
+
+            {pushDeliveryError && (
+              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-200 flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{pushDeliveryError}</span>
+              </div>
+            )}
+
             {/* Layout Principal de Notificaciones */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* PANEL IZQUIERDO: SELECCIÓN DE DESTINATARIO */}
@@ -2319,43 +2501,45 @@ export function UnifiedDashboard() {
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="p-3 space-y-2">
-                      {[
-                        {
-                          id: 'all',
-                          title: 'Todos los Comensales',
-                          desc: 'Impacta al 100% de los clientes registrados con tarjeta digital.',
-                          count: deduplicatedCustomers.length,
-                          color: 'text-purple-400',
-                          border: 'border-purple-500/30',
-                        },
-                        {
-                          id: 'champion',
-                          title: 'Champions VIP',
-                          desc: 'Clientes más fieles con mayor frecuencia y bonos redimidos.',
-                          count: champions.length,
-                          color: 'text-champagne-light',
-                          border: 'border-amber-500/30',
-                        },
-                        {
-                          id: 'loyal',
-                          title: 'Clientes Frecuentes',
-                          desc: 'Comensales con visitas recurrentes en el último mes.',
-                          count: loyal.length,
-                          color: 'text-blue-400',
-                          border: 'border-blue-500/30',
-                        },
-                        {
-                          id: 'at_risk',
-                          title: 'En Riesgo de Inactividad',
-                          desc: 'Clientes que no nos visitan hace más de 3 semanas.',
-                          count: atRisk.length,
-                          color: 'text-rose-400',
-                          border: 'border-rose-500/30',
-                        },
-                      ].map((seg) => (
+                      {(
+                        [
+                          {
+                            id: 'all',
+                            title: 'Todos los Comensales',
+                            desc: 'Impacta al 100% de los clientes registrados con tarjeta digital.',
+                            count: deduplicatedCustomers.length,
+                            color: 'text-purple-400',
+                            border: 'border-purple-500/30',
+                          },
+                          {
+                            id: 'champion',
+                            title: 'Champions VIP',
+                            desc: 'Clientes más fieles con mayor frecuencia y bonos redimidos.',
+                            count: champions.length,
+                            color: 'text-champagne-light',
+                            border: 'border-amber-500/30',
+                          },
+                          {
+                            id: 'loyal',
+                            title: 'Clientes Frecuentes',
+                            desc: 'Comensales con visitas recurrentes en el último mes.',
+                            count: loyal.length,
+                            color: 'text-blue-400',
+                            border: 'border-blue-500/30',
+                          },
+                          {
+                            id: 'at_risk',
+                            title: 'En Riesgo de Inactividad',
+                            desc: 'Clientes que no nos visitan hace más de 3 semanas.',
+                            count: atRisk.length,
+                            color: 'text-rose-400',
+                            border: 'border-rose-500/30',
+                          },
+                        ] as const
+                      ).map((seg) => (
                         <div
                           key={seg.id}
-                          onClick={() => setPushSelectedSegment(seg.id as any)}
+                          onClick={() => setPushSelectedSegment(seg.id)}
                           className={`p-3 rounded-lg border cursor-pointer transition-all ${
                             pushSelectedSegment === seg.id
                               ? 'bg-purple-600/20 border-purple-500 shadow-sm ring-1 ring-purple-500/40'
@@ -3152,6 +3336,41 @@ export function UnifiedDashboard() {
                       </label>
                     </div>
 
+                    {/* Rubro del Negocio (business_vertical) */}
+                    <div className="p-3 rounded-lg border border-white/10 bg-surface-100/70 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-zinc-300 font-bold text-xs">
+                          Rubro del Negocio (business_vertical)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const preset = getVerticalPreset(businessVerticalInput);
+                            setBrandColorInput(preset.defaultBrandColor);
+                            setCardGradientInput(preset.defaultGradient);
+                            setRewardDescInput(preset.defaultReward);
+                            setRewardMilestonesInput(preset.defaultMilestones);
+                            toast.success(`Preset "${preset.label}" aplicado al diseñador`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-purple-400/40 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-200 hover:bg-purple-500/25"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          Aplicar Preset
+                        </button>
+                      </div>
+                      <select
+                        value={businessVerticalInput}
+                        onChange={(e) => setBusinessVerticalInput(e.target.value as BusinessVerticalId)}
+                        className="w-full bg-surface-100 border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+                      >
+                        {BUSINESS_VERTICAL_LIST.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label} — {v.shortDesc}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     {/* Color Primario de Marca (Acento) */}
                     <div>
                       <label className="text-zinc-300 block mb-2 font-bold">Color Primario de Acento / Marca</label>
@@ -3285,6 +3504,7 @@ export function UnifiedDashboard() {
                       rewardDescription={rewardDescInput}
                       passType="apple"
                       brandColor={brandColorInput}
+                      businessVertical={businessVerticalInput}
                       loyaltyTier={designerPreviewTier}
                       totalRewardsRedeemed={
                         designerPreviewTier === 'champion' ? 12 :

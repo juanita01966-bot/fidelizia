@@ -14,9 +14,6 @@ import {
   CheckCircle2,
   Loader2,
   AlertCircle,
-  Trophy,
-  ArrowRight,
-  Crown,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -26,7 +23,6 @@ import { formatCurrency } from '@/lib/utils';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 import type { Customer, FraudAlert, Merchant, Transaction, WalletPass } from '@/types/domain';
-import type { ReferralOverviewResponse } from '@/types/referrals';
 
 export default function AdminDashboardPage() {
   const [merchant, setMerchant] = useState<Merchant | null>(null);
@@ -34,35 +30,9 @@ export default function AdminDashboardPage() {
   const [passes, setPasses] = useState<WalletPass[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [fraudAlerts, setFraudAlerts] = useState<FraudAlert[]>([]);
-  const [referralOverview, setReferralOverview] = useState<ReferralOverviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sendingCampaign, setSendingCampaign] = useState<'at_risk' | 'birthday_month' | null>(null);
-
-  const fetchReferralSummary = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const res = await fetch('/api/v1/admin/referrals', {
-        cache: 'no-store',
-        credentials: 'include',
-        signal,
-      });
-      if (!res.ok) {
-        setReferralOverview(null);
-        return;
-      }
-      const data = await res.json();
-      if (data?.success && data.campaign && data.summary) {
-        setReferralOverview({
-          campaign: data.campaign,
-          merchant: data.merchant,
-          summary: data.summary,
-          promoters: data.promoters || [],
-        });
-      }
-    } catch {
-      // Fail silently if migration isn't applied yet or role lacks access
-    }
-  }, []);
 
   const fetchOverview = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -92,12 +62,10 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     const controller = new AbortController();
     void fetchOverview(controller.signal);
-    void fetchReferralSummary(controller.signal);
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         void fetchOverview(controller.signal);
-        void fetchReferralSummary(controller.signal);
       }
     }, 6000);
 
@@ -105,7 +73,7 @@ export default function AdminDashboardPage() {
       controller.abort();
       clearInterval(interval);
     };
-  }, [fetchOverview, fetchReferralSummary]);
+  }, [fetchOverview]);
 
   const deduplicatedCustomers = useMemo(() => {
     const cleanDigits = (p: string) => (p || '').replace(/\D/g, '').slice(-10);
@@ -273,81 +241,6 @@ export default function AdminDashboardPage() {
           </CardContent>
         </Card>
       </div>
-
-      {referralOverview && (
-        <Card className="border-champagne/25 bg-gradient-to-r from-surface-200/95 via-surface-200/90 to-champagne/[0.06] p-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="gold">
-                  <Trophy className="w-3 h-3 mr-1" />
-                  Campaña Embajadores QR
-                </Badge>
-                <span className="text-[11px] font-mono text-zinc-400">
-                  {referralOverview.summary.totalPromoters} embajadores
-                </span>
-              </div>
-              <h2 className="text-base font-bold text-white truncate">
-                {referralOverview.campaign.name}
-              </h2>
-              <p className="text-xs text-zinc-400 truncate">
-                Premio: <span className="text-champagne-light">{referralOverview.campaign.prize_description}</span>
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 lg:max-w-2xl">
-              <div className="px-3 py-2 rounded-lg bg-surface-100/90 border border-white/[0.06]">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 block">Visitas Únicas</span>
-                <span className="text-lg font-mono font-bold text-brand-300">
-                  {referralOverview.summary.totalUniqueVisits}
-                </span>
-              </div>
-              <div className="px-3 py-2 rounded-lg bg-surface-100/90 border border-white/[0.06]">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 block">Registros Nuevos</span>
-                <span className="text-lg font-mono font-bold text-white">
-                  {referralOverview.summary.totalNewCustomers}
-                </span>
-              </div>
-              <div className="px-3 py-2 rounded-lg bg-surface-100/90 border border-white/[0.06]">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 block">Calificados</span>
-                <span className="text-lg font-mono font-bold text-emerald-400">
-                  {referralOverview.summary.qualifiedCount}
-                  <span className="text-xs text-zinc-500 font-normal">
-                    /{referralOverview.summary.totalPromoters}
-                  </span>
-                </span>
-              </div>
-              <div className="px-3 py-2 rounded-lg bg-surface-100/90 border border-champagne/25">
-                <span className="text-[10px] font-mono uppercase text-champagne-light flex items-center gap-1">
-                  <Crown className="w-3 h-3 text-champagne" />
-                  Top #1 Actual
-                </span>
-                {referralOverview.summary.topPromoter ? (
-                  <div className="truncate mt-0.5">
-                    <span className="text-xs font-bold text-white block truncate">
-                      {referralOverview.summary.topPromoter.name}
-                    </span>
-                    <span className="text-[10px] font-mono text-champagne-light">
-                      {referralOverview.summary.topPromoter.score} pts · {referralOverview.summary.topPromoter.code}
-                    </span>
-                  </div>
-                ) : (
-                  <span className="text-xs font-mono text-zinc-500 block mt-1">Sin datos</span>
-                )}
-              </div>
-            </div>
-
-            <div className="shrink-0">
-              <Link href="/admin/referrals">
-                <Button variant="champagne" size="sm" className="w-full lg:w-auto">
-                  <span>Ver Ranking QR</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </Card>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">

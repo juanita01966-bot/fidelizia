@@ -22,10 +22,47 @@ export async function GET(req: NextRequest) {
     return auth.response;
   }
 
+  const googleWallet = getGoogleWalletDiagnostics();
+  const appleDiag = getAppleWalletDiagnostics();
+  let registeredAppleDevices = 0;
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: applePasses, error: passErr } = await supabase
+      .from('wallet_passes')
+      .select('pass_serial_number')
+      .eq('merchant_id', auth.session.merchantId)
+      .eq('pass_type', 'apple')
+      .eq('status', 'active');
+
+    if (!passErr && applePasses && applePasses.length > 0) {
+      const serials = applePasses.map((p) => p.pass_serial_number).filter(Boolean);
+      if (serials.length > 0) {
+        const { count, error: regErr } = await supabase
+          .from('apple_device_registrations')
+          .select('id', { count: 'exact', head: true })
+          .in('serial_number', serials);
+
+        if (!regErr && typeof count === 'number') {
+          registeredAppleDevices = count;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[Notifications Diagnostics] No se pudo contar dispositivos Apple registrados:', err);
+  }
+
+  const appleWallet = {
+    ...appleDiag,
+    registeredAppleDevices,
+  };
+
   return NextResponse.json({
     status: 'ok',
-    googleWallet: getGoogleWalletDiagnostics(),
-    appleWallet: getAppleWalletDiagnostics(),
+    googleWallet,
+    appleWallet,
+    registeredAppleDevices,
+    warnings: [...googleWallet.warnings, ...appleWallet.warnings],
     serverTime: new Date().toISOString(),
   });
 }

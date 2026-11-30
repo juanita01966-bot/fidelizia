@@ -1,16 +1,29 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CreditCard, Save, Loader2 } from 'lucide-react';
+import { CreditCard, Save, Loader2, Sparkles, Image as ImageIcon, RefreshCw, ExternalLink } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { LivePassPreview } from '@/components/passes/LivePassPreview';
 import { soundEngine } from '@/lib/audio/sound-effects';
+import {
+  BUSINESS_VERTICAL_LIST,
+  getVerticalPreset,
+  inferMerchantVertical,
+} from '@/lib/presets/business-verticals';
+import type { BusinessVerticalId, CardGradientConfig, RewardMilestone } from '@/types/domain';
 import { toast } from 'sonner';
 
 export default function CardBuilderPage() {
   const [merchantName, setMerchantName] = useState('Fidelizia');
+  const [merchantSlug, setMerchantSlug] = useState<string | null>(null);
+  const [heroVersion, setHeroVersion] = useState<number>(() => Date.now());
+  const [heroImgError, setHeroImgError] = useState(false);
+  const [businessVertical, setBusinessVertical] = useState<BusinessVerticalId>('custom');
   const [brandColor, setBrandColor] = useState('#8b5cf6');
+  const [secondaryColor, setSecondaryColor] = useState<string | undefined>(undefined);
+  const [cardGradient, setCardGradient] = useState<CardGradientConfig | undefined>(undefined);
+  const [rewardMilestones, setRewardMilestones] = useState<RewardMilestone[] | undefined>(undefined);
   const [stampsNeeded, setStampsNeeded] = useState(10);
   const [rewardDescription, setRewardDescription] = useState('');
   const [passType, setPassType] = useState<'apple' | 'google'>('google');
@@ -36,7 +49,12 @@ export default function CardBuilderPage() {
       .then((data) => {
         if (data?.merchant) {
           setMerchantName(data.merchant.name);
+          setMerchantSlug(data.merchant.slug || null);
+          setBusinessVertical(inferMerchantVertical(data.merchant));
           setBrandColor(data.merchant.brand_color || '#8b5cf6');
+          setSecondaryColor(data.merchant.secondary_color || undefined);
+          setCardGradient(data.merchant.card_gradient || undefined);
+          setRewardMilestones(data.merchant.reward_milestones || undefined);
           setStampsNeeded(data.merchant.stamps_needed || 10);
           setRewardDescription(data.merchant.reward_description || '');
         }
@@ -49,6 +67,18 @@ export default function CardBuilderPage() {
     return () => controller.abort();
   }, []);
 
+  const handleApplyVerticalPreset = () => {
+    const preset = getVerticalPreset(businessVertical);
+    setBrandColor(preset.defaultBrandColor);
+    setSecondaryColor(preset.defaultSecondaryColor);
+    setCardGradient(preset.defaultGradient);
+    setRewardDescription(preset.defaultReward);
+    setRewardMilestones(preset.defaultMilestones);
+    toast.success(`Preset "${preset.label}" aplicado`, {
+      description: 'Colores, premio y hitos actualizados. Guarda para sincronizar con Wallet.',
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
@@ -58,7 +88,11 @@ export default function CardBuilderPage() {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
+          business_vertical: businessVertical,
           brand_color: brandColor,
+          ...(secondaryColor ? { secondary_color: secondaryColor } : {}),
+          ...(cardGradient ? { card_gradient: cardGradient } : {}),
+          ...(rewardMilestones ? { reward_milestones: rewardMilestones } : {}),
           stamps_needed: Number(stampsNeeded),
           reward_description: rewardDescription.trim(),
         }),
@@ -68,6 +102,8 @@ export default function CardBuilderPage() {
         throw new Error(data.message || 'No se pudieron guardar los cambios');
       }
       soundEngine.playScanSuccess();
+      setHeroImgError(false);
+      setHeroVersion(Date.now());
       toast.success('¡Diseño de tarjeta guardado en servidor!', {
         description: `Google Wallet: ${data.googleWalletSync ? 'Sincronizado' : 'Pendiente'} · Pases Apple actualizados: ${data.appleWalletUpdated || 0}`,
       });
@@ -109,14 +145,45 @@ export default function CardBuilderPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSave} className="space-y-5">
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="card-business-vertical" className="text-xs font-mono text-zinc-300">
+                    Rubro del Negocio (business_vertical)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleApplyVerticalPreset}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand-400/40 bg-brand-500/15 px-2.5 py-1 text-[11px] font-semibold text-brand-300 hover:bg-brand-500/25 transition-colors"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Aplicar Preset del Rubro
+                  </button>
+                </div>
+                <select
+                  id="card-business-vertical"
+                  value={businessVertical}
+                  onChange={(e) => setBusinessVertical(e.target.value as BusinessVerticalId)}
+                  className="w-full bg-surface-100 border border-white/10 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500"
+                >
+                  {BUSINESS_VERTICAL_LIST.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} — {v.shortDesc}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label htmlFor="card-brand-color" className="text-xs font-mono text-zinc-300 block mb-2">
                   Color Primario de la Tarjeta
                 </label>
                 <div className="flex items-center gap-3 mb-3">
-                  <div
-                    className="w-8 h-8 rounded-full border border-white/20 shadow-md"
-                    style={{ backgroundColor: brandColor }}
+                  <input
+                    type="color"
+                    aria-label="Selector de color primario"
+                    value={/^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : '#8b5cf6'}
+                    onChange={(e) => setBrandColor(e.target.value)}
+                    className="w-9 h-9 rounded-lg border border-white/20 bg-transparent cursor-pointer shrink-0"
                   />
                   <input
                     id="card-brand-color"
@@ -214,8 +281,8 @@ export default function CardBuilderPage() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-col items-center">
-          <span className="text-xs font-mono text-zinc-400 uppercase tracking-wider mb-3">
+        <div className="flex flex-col items-center space-y-5">
+          <span className="text-xs font-mono text-zinc-400 uppercase tracking-wider">
             Previsualización Interactiva a 60 FPS
           </span>
           <LivePassPreview
@@ -227,7 +294,60 @@ export default function CardBuilderPage() {
             rewardDescription={rewardDescription || 'Premio de Autor'}
             passType={passType}
             brandColor={brandColor}
+            businessVertical={businessVertical}
+            cardGradient={cardGradient}
+            rewardMilestones={rewardMilestones}
           />
+
+          {merchantSlug && (
+            <div className="w-full max-w-md rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <ImageIcon className="w-3.5 h-3.5 text-brand-400" />
+                  Vista Real del Banner PNG (Wallet)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeroImgError(false);
+                      setHeroVersion(Date.now());
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-zinc-300 hover:bg-white/10"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Refrescar
+                  </button>
+                  <a
+                    href={`/api/v1/wallet/assets/${encodeURIComponent(merchantSlug)}/hero.png?stamps=${Math.min(4, stampsNeeded)}&needed=${stampsNeeded}&tier=bronze&v=${heroVersion}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[10px] text-brand-300 hover:underline"
+                  >
+                    Abrir <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+              {heroImgError ? (
+                <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-center">
+                  Guarda los cambios o presiona Refrescar para cargar el banner PNG del servidor.
+                </p>
+              ) : (
+                <div className="overflow-hidden rounded-xl border border-white/10 bg-black/50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/v1/wallet/assets/${encodeURIComponent(merchantSlug)}/hero.png?stamps=${Math.min(4, stampsNeeded)}&needed=${stampsNeeded}&tier=bronze&v=${heroVersion}`}
+                    alt={`Banner PNG real de ${merchantName}`}
+                    onError={() => setHeroImgError(true)}
+                    className="w-full h-auto object-cover"
+                  />
+                </div>
+              )}
+              <p className="text-[10px] text-zinc-500 font-mono">
+                Refleja la última configuración guardada en Supabase para Google y Apple Wallet.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

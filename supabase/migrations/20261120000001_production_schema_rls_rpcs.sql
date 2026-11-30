@@ -21,7 +21,8 @@ ALTER TABLE public.merchants
   ADD COLUMN IF NOT EXISTS loyalty_program_mode TEXT NOT NULL DEFAULT 'multi_tier',
   ADD COLUMN IF NOT EXISTS card_morphology TEXT NOT NULL DEFAULT 'orthogonal',
   ADD COLUMN IF NOT EXISTS card_gradient JSONB NOT NULL DEFAULT '{"preset":"roasted_gold","from":"#241407","via":"#140b04","to":"#080402","angle":180}'::jsonb,
-  ADD COLUMN IF NOT EXISTS reward_milestones JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ADD COLUMN IF NOT EXISTS reward_milestones JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS business_vertical TEXT NOT NULL DEFAULT 'custom';
 
 DO $$ BEGIN
   IF NOT EXISTS (
@@ -46,6 +47,14 @@ DO $$ BEGIN
     ALTER TABLE public.merchants
       ADD CONSTRAINT chk_merchants_card_morphology
       CHECK (card_morphology IN ('rounded','orthogonal','chamfered','cutout'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'chk_merchants_business_vertical'
+  ) THEN
+    ALTER TABLE public.merchants
+      ADD CONSTRAINT chk_merchants_business_vertical
+      CHECK (business_vertical IN ('cafe','barbershop','beauty_spa','restaurant','fitness','retail','pets','automotive','custom'));
   END IF;
 END $$;
 

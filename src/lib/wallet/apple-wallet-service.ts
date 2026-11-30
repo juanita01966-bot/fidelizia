@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http2 from 'node:http2';
-import path from 'node:path';
 import { PKPass } from 'passkit-generator';
+import { getVerticalPreset, inferMerchantVertical } from '@/lib/presets/business-verticals';
 import { appleDeviceRepo, passRepo } from '@/lib/repositories';
 import type { SupabaseAdminClient } from '@/lib/supabase/server';
 import type { Customer, Location, Merchant, WalletPass } from '@/types/domain';
+import {
+  renderAppleIconPng,
+  renderAppleLogoPng,
+  renderAppleStripPng,
+} from './wallet-image-renderer';
 
 const DEFAULT_APNS_HOST = 'https://api.push.apple.com';
 
@@ -77,19 +81,77 @@ export function isAppleWalletConfigured(): boolean {
   );
 }
 
+function isPublicHttpsUrl(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getAppleWalletDiagnostics() {
   const certs = getAppleCertificates();
   const webServiceURL = getAppleWebServiceUrl() || '';
-  const isHttpsWebService = webServiceURL.startsWith('https://');
+  const isHttpsWebService = isPublicHttpsUrl(webServiceURL);
+  const hasPassTypeId = Boolean(process.env.APPLE_PASS_TYPE_ID?.trim());
+  const hasTeamId = Boolean(process.env.APPLE_TEAM_ID?.trim());
+  const hasWwdrCert = certs.wwdr.length > 50;
+  const hasSignerCert = certs.signerCert.length > 50;
+  const hasSignerKey = certs.signerKey.length > 50;
+
+  const warnings: string[] = [];
+  if (!hasPassTypeId) {
+    warnings.push('APPLE_PASS_TYPE_ID no está definido en el servidor (usando identificador por defecto).');
+  }
+  if (!hasTeamId) {
+    warnings.push('APPLE_TEAM_ID no está definido en el servidor (usando Team ID por defecto).');
+  }
+
+  const missingCerts: string[] = [];
+  if (!hasWwdrCert) missingCerts.push('APPLE_WWDR_CERT_BASE64');
+  if (!hasSignerCert) missingCerts.push('APPLE_SIGNER_CERT_BASE64');
+  if (!hasSignerKey) missingCerts.push('APPLE_SIGNER_KEY_BASE64');
+  if (missingCerts.length > 0) {
+    warnings.push(
+      `Faltan certificados de firma Apple Wallet / APNs (${missingCerts.join(', ')}). Sin ellos no se pueden firmar archivos .pkpass ni enviar push a iPhone.`
+    );
+  }
+
+  if (!webServiceURL) {
+    warnings.push(
+      'Falta configurar APPLE_WEB_SERVICE_URL o NEXT_PUBLIC_APP_URL; iOS no podrá registrar dispositivos ni recibir actualizaciones push.'
+    );
+  } else if (!isHttpsWebService) {
+    warnings.push(
+      `Apple Wallet exige un webServiceURL público con HTTPS válido (actual: "${webServiceURL}"). iOS rechaza localhost y HTTP sin TLS para actualizaciones push.`
+    );
+  }
+
   return {
     configured: isAppleWalletConfigured(),
-    hasPassTypeId: Boolean(process.env.APPLE_PASS_TYPE_ID?.trim()),
-    hasTeamId: Boolean(process.env.APPLE_TEAM_ID?.trim()),
-    hasWwdrCert: certs.wwdr.length > 50,
-    hasSignerCert: certs.signerCert.length > 50,
-    hasSignerKey: certs.signerKey.length > 50,
+    hasPassTypeId,
+    hasTeamId,
+    hasWwdrCert,
+    hasSignerCert,
+    hasSignerKey,
     hasWebServiceUrl: Boolean(webServiceURL),
+    webServiceUrl: webServiceURL,
     isHttpsWebService,
+    warnings,
   };
 }
 
@@ -144,26 +206,32 @@ export async function generateApplePassBuffer(
     );
   }
 
-  const modelDir = path.join(process.cwd(), 'public', 'wallet-templates', 'canelo.pass');
-  const readAsset = (filename: string, fallbackBuf?: Buffer): Buffer => {
-    const filePath = path.join(modelDir, filename);
-    if (fs.existsSync(filePath)) {
-      return fs.readFileSync(filePath);
-    }
-    return fallbackBuf ?? Buffer.alloc(0);
-  };
-
-  const iconBuffer = readAsset('icon.png');
-  const icon2xBuffer = readAsset('icon@2x.png', iconBuffer);
-  const logoBuffer = readAsset('logo.png', iconBuffer);
-  const logo2xBuffer = readAsset('logo@2x.png', logoBuffer);
-
   const webServiceURL = getAppleWebServiceUrl();
   const stampsNeeded = Math.max(1, merchant.stamps_needed || 10);
   const rewardLabel = customer.custom_reward || merchant.reward_description || 'Premio de Autor';
   const primaryLoc = locations.find((l) => l.is_active) || locations[0];
-  const bgColor = hexToPassKitRgb(merchant.card_gradient?.from || merchant.brand_color, 'rgb(20, 15, 12)');
-  const labelColor = hexToPassKitRgb(merchant.secondary_color, 'rgb(212, 163, 115)');
+  const verticalPreset = getVerticalPreset(inferMerchantVertical(merchant));
+  const bgColor = hexToPassKitRgb(
+    merchant.card_gradient?.from || merchant.brand_color || verticalPreset.defaultBrandColor,
+    'rgb(20, 15, 12)'
+  );
+  const labelColor = hexToPassKitRgb(
+    merchant.secondary_color || verticalPreset.defaultSecondaryColor,
+    'rgb(212, 163, 115)'
+  );
+
+  const iconBuffer = renderAppleIconPng(merchant, 1);
+  const icon2xBuffer = renderAppleIconPng(merchant, 2);
+  const logoBuffer = renderAppleLogoPng(merchant, 1);
+  const logo2xBuffer = renderAppleLogoPng(merchant, 2);
+  const stripOptions = {
+    stamps: pass.current_stamps,
+    needed: stampsNeeded,
+    tier: customer.loyalty_tier || 'bronze',
+    reward: rewardLabel,
+  };
+  const stripBuffer = renderAppleStripPng(merchant, stripOptions, 1);
+  const strip2xBuffer = renderAppleStripPng(merchant, stripOptions, 2);
 
   const passOverrides: Record<string, unknown> = {
     formatVersion: 1,
@@ -189,6 +257,8 @@ export async function generateApplePassBuffer(
       'icon@2x.png': icon2xBuffer,
       'logo.png': logoBuffer,
       'logo@2x.png': logo2xBuffer,
+      'strip.png': stripBuffer,
+      'strip@2x.png': strip2xBuffer,
     },
     certs,
     passOverrides as ConstructorParameters<typeof PKPass>[2]
@@ -196,28 +266,35 @@ export async function generateApplePassBuffer(
 
   pkPass.type = 'storeCard';
 
-  const stampsChangeMsg =
-    pass.current_stamps >= stampsNeeded
-      ? `🎉 ¡Completaste tus sellos (%@) en ${merchant.name}! Reclama: ${rewardLabel}`
-      : `☕ ¡Tu tarjeta ${merchant.name} se actualizó a %@ sellos!`;
+  const tierLabel = (customer.loyalty_tier || 'bronze').toUpperCase();
+  const isRewardReady = pass.current_stamps >= stampsNeeded;
+  const stampsChangeMsg = isRewardReady
+    ? `¡Completaste tus sellos (%@) en ${merchant.name}! Reclama: ${rewardLabel}`
+    : `Tu tarjeta ${merchant.name} se actualizó a %@ sellos.`;
+
+  pkPass.headerFields.push({
+    key: 'tier',
+    label: 'NIVEL',
+    value: tierLabel,
+  });
 
   pkPass.primaryFields.push({
     key: 'stamps',
-    label: 'SELLOS ACUMULADOS',
+    label: isRewardReady ? 'PREMIO LISTO' : 'SELLOS',
     value: `${pass.current_stamps} / ${stampsNeeded}`,
     changeMessage: stampsChangeMsg,
   });
 
-  pkPass.secondaryFields.push(
+  pkPass.auxiliaryFields.push(
     {
-      key: 'customer',
-      label: 'CLIENTE',
-      value: customer.full_name,
+      key: 'reward',
+      label: 'RECOMPENSA',
+      value: rewardLabel,
     },
     {
-      key: 'tier',
-      label: 'NIVEL',
-      value: (customer.loyalty_tier || 'bronze').toUpperCase(),
+      key: 'customer',
+      label: 'TITULAR',
+      value: customer.full_name,
     }
   );
 
@@ -236,10 +313,18 @@ export async function generateApplePassBuffer(
     },
     {
       key: 'terms',
-      label: 'Beneficio de Fidelidad',
+      label: `Beneficio · ${verticalPreset.label}`,
       value: `Acumula ${stampsNeeded} sellos${primaryLoc ? ` en ${primaryLoc.address}` : ''} y reclama: ${rewardLabel}.`,
     }
   );
+
+  if (customer.discount_percentage && customer.discount_percentage > 0) {
+    pkPass.backFields.push({
+      key: 'vip_discount',
+      label: 'Descuento VIP Activo',
+      value: `${customer.discount_percentage}% de descuento permanente en ${merchant.name}.`,
+    });
+  }
 
   pkPass.setBarcodes({
     format: 'PKBarcodeFormatQR',

@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { LivePassPreview } from '@/components/passes/LivePassPreview';
 import { INITIAL_MERCHANT } from '@/lib/store/fidelizia-store';
+import { getVerticalPreset, inferMerchantVertical } from '@/lib/presets/business-verticals';
 import { saveActivePassSerial } from '@/lib/pwa/pwa-helper';
 import { soundEngine } from '@/lib/audio/sound-effects';
 import type { LoyaltyTier, Merchant } from '@/types/domain';
@@ -50,31 +51,6 @@ function normalizePhoneE164(raw: string): string {
   return `+57${trimmed.replace(/\D/g, '')}`;
 }
 
-function normalizeReferralCodeClient(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const cleaned = raw.trim().toUpperCase();
-  return /^[A-Z0-9-]{3,24}$/.test(cleaned) ? cleaned : null;
-}
-
-function readCookieClient(name: string): string | null {
-  if (typeof document === 'undefined' || !document.cookie) return null;
-  const pairs = document.cookie.split(';');
-  for (const pair of pairs) {
-    const idx = pair.indexOf('=');
-    if (idx === -1) continue;
-    const key = pair.slice(0, idx).trim();
-    if (key === name) {
-      const val = pair.slice(idx + 1).trim();
-      try {
-        return decodeURIComponent(val);
-      } catch {
-        return val;
-      }
-    }
-  }
-  return null;
-}
-
 export default function JoinPage() {
   const params = useParams();
   const slug =
@@ -91,7 +67,6 @@ export default function JoinPage() {
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [isIosDevice, setIsIosDevice] = useState(false);
   const [selectedPassType, setSelectedPassType] = useState<'apple' | 'google'>('google');
-  const [referralCode, setReferralCode] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [isRegistered, setIsRegistered] = useState(false);
@@ -109,17 +84,6 @@ export default function JoinPage() {
       /iphone|ipad|ipod/.test(navigator.userAgent.toLowerCase());
     setIsIosDevice(iosDetected);
     setSelectedPassType(iosDetected ? 'apple' : 'google');
-
-    // First-touch precedence: prefer existing fidz_ref cookie, fallback to ?ref= query param
-    const cookieRef = normalizeReferralCodeClient(readCookieClient('fidz_ref'));
-    const queryRef =
-      typeof window !== 'undefined'
-        ? normalizeReferralCodeClient(new URLSearchParams(window.location.search).get('ref'))
-        : null;
-    const resolvedRef = cookieRef || queryRef;
-    if (resolvedRef) {
-      setReferralCode(resolvedRef);
-    }
 
     const controller = new AbortController();
     fetch(`/api/v1/merchant/settings?slug=${encodeURIComponent(slug)}`, {
@@ -176,7 +140,6 @@ export default function JoinPage() {
           passType: selectedPassType,
           merchantSlug: slug,
           termsAccepted: true,
-          ...(referralCode ? { referralCode } : {}),
         }),
       });
 
@@ -235,6 +198,9 @@ export default function JoinPage() {
     );
   }
 
+  const merchantVertical = inferMerchantVertical(merchant);
+  const verticalPreset = getVerticalPreset(merchantVertical);
+
   return (
     <div className="min-h-screen bg-background py-10 px-4 sm:px-6 flex flex-col justify-center items-center relative overflow-hidden">
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-brand-600/10 blur-[140px] pointer-events-none rounded-full" />
@@ -242,17 +208,9 @@ export default function JoinPage() {
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 gap-8 items-center z-10">
         <div className="text-left space-y-6">
           <div>
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/30 text-xs text-purple-300 font-mono">
-                <Gift className="w-3.5 h-3.5 text-champagne" />
-                Primer Sello de Bienvenida de Regalo
-              </div>
-              {referralCode && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-champagne/10 border border-champagne/30 text-[11px] text-champagne font-mono">
-                  <Sparkles className="w-3 h-3 shrink-0" />
-                  <span>Invitación VIP · Código: {referralCode}</span>
-                </div>
-              )}
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/30 text-xs text-purple-300 font-mono mb-3">
+              <Gift className="w-3.5 h-3.5 text-champagne" />
+              {verticalPreset.label} · 1 Sello de Bienvenida
             </div>
             <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight">
               Únete al Club de Lealtad de{' '}
@@ -480,6 +438,7 @@ export default function JoinPage() {
             rewardDescription={merchant.reward_description}
             passType={registeredData?.passType ?? selectedPassType}
             brandColor={merchant.brand_color}
+            businessVertical={merchantVertical}
             loyaltyTier={registeredData?.loyaltyTier || 'bronze'}
             loyaltyProgramMode={merchant.loyalty_program_mode}
             cardMorphology={merchant.card_morphology}

@@ -1,0 +1,39 @@
+{
+  "name": "Barbería El Rey",
+  "slug": "barberia-el-rey",
+  "business_vertical": "barbershop",
+  "logo_url": null,
+  "brand_color": "#D4A373",
+  "secondary_color": "#121216",
+  "stamps_needed": 6,
+  "reward_description": "Corte + Perfilado de Barba VIP gratis",
+  "cooldown_hours": 3,
+  "scanner_geofence_meters": 250,
+  "card_pattern": "brushed_titanium",
+  "card_morphology": "chamfered",
+  "loyalty_program_mode": "multi_tier",
+  "card_gradient": {
+    "preset": "obsidian",
+    "from": "#121216",
+    "via": "#1c1917",
+    "to": "#09090b",
+    "angle": 145
+  },
+  "location": {
+    "name": "Sede Principal",
+    "address": "Calle 85 # 14-20, Bogotá",
+    "latitude": 4.6682,
+    "longitude": -74.0538,
+    "radius_meters": 250,
+    "relevant_text": "¡Estás cerca de Barbería El Rey! Pasa por tu corte y suma tu sello VIP."
+  },
+  "credentials": {
+    "adminUsername": "admin-barberia-el-rey",
+    "adminPin": "9999",
+    "cashierPin": "1234"
+  },
+  "demoCustomer": {
+    "fullName": "Mateo Demo",
+    "phone": "+573009990001"
+  }
+}

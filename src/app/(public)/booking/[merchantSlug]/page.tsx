@@ -6,6 +6,7 @@ import { Calendar, Sparkles, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { LivePassPreview } from '@/components/passes/LivePassPreview';
 import { INITIAL_MERCHANT } from '@/lib/store/fidelizia-store';
+import { getVerticalBookingCopy, inferMerchantVertical } from '@/lib/presets/business-verticals';
 import { soundEngine } from '@/lib/audio/sound-effects';
 import type { Merchant } from '@/types/domain';
 import confetti from 'canvas-confetti';
@@ -117,6 +118,9 @@ export default function BookingPage() {
     }
   };
 
+  const merchantVertical = inferMerchantVertical(merchant);
+  const bookingCopy = getVerticalBookingCopy(merchantVertical);
+
   return (
     <div className="min-h-screen bg-background py-10 px-4 sm:px-6 flex flex-col justify-center items-center relative overflow-hidden">
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-brand-600/10 blur-[140px] pointer-events-none rounded-full" />
@@ -129,7 +133,7 @@ export default function BookingPage() {
               Sincronización Automática con Apple &amp; Google Wallet
             </div>
             <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight">
-              Agenda tu Mesa en{' '}
+              {bookingCopy.headingPrefix}{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-400 to-champagne-light">
                 {merchant.name}
               </span>
@@ -204,7 +208,7 @@ export default function BookingPage() {
               </div>
 
               <div>
-                <span className="text-xs font-mono text-zinc-300 block mb-1">Número de Comensales *</span>
+                <span className="text-xs font-mono text-zinc-300 block mb-1">{bookingCopy.countLabel}</span>
                 <div className="flex flex-wrap gap-2">
                   {[1, 2, 4, 6, 8].map((n) => (
                     <button
@@ -217,7 +221,7 @@ export default function BookingPage() {
                           : 'bg-surface-100 border-white/5 text-zinc-400'
                       }`}
                     >
-                      {n} {n === 1 ? 'persona' : 'personas'}
+                      {n} {n === 1 ? bookingCopy.unitSingular : bookingCopy.unitPlural}
                     </button>
                   ))}
                 </div>
@@ -232,7 +236,7 @@ export default function BookingPage() {
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Mesa en terraza, aniversario, reunión..."
+                  placeholder={bookingCopy.notesPlaceholder}
                   className="w-full bg-surface-100 border border-white/10 rounded px-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-brand-500"
                 />
               </div>
@@ -249,13 +253,17 @@ export default function BookingPage() {
                 <h3 className="text-base font-bold text-white">¡Reserva Confirmada Exitosamente!</h3>
               </div>
               <p className="text-xs text-zinc-300 leading-relaxed">
-                Hemos reservado tu mesa para el día{' '}
+                Hemos reservado {bookingCopy.noun} para el día{' '}
                 <strong>
                   {bookedDateTime
                     ? new Date(bookedDateTime).toLocaleDateString('es-CO', { dateStyle: 'full' })
                     : date}
                 </strong>{' '}
-                a las <strong>{time}</strong> para <strong>{guestsCount} personas</strong>.
+                a las <strong>{time}</strong> para{' '}
+                <strong>
+                  {guestsCount} {guestsCount === 1 ? bookingCopy.unitSingular : bookingCopy.unitPlural}
+                </strong>
+                .
               </p>
               <div className="p-3 bg-black/40 rounded border border-white/10 text-xs font-mono text-zinc-400">
                 <span>
@@ -283,6 +291,7 @@ export default function BookingPage() {
             rewardDescription={merchant.reward_description}
             passType="google"
             brandColor={merchant.brand_color}
+            businessVertical={merchantVertical}
             loyaltyProgramMode={merchant.loyalty_program_mode}
             cardMorphology={merchant.card_morphology}
             cardGradient={merchant.card_gradient}

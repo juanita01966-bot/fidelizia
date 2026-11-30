@@ -31,6 +31,17 @@ export interface TierConfig {
 
 export type CardPattern = 'guilloche' | 'grid_matrix' | 'brushed_titanium' | 'luxury_filigree' | 'carbon_fiber';
 
+export type BusinessVerticalId =
+  | 'cafe'
+  | 'barbershop'
+  | 'beauty_spa'
+  | 'restaurant'
+  | 'fitness'
+  | 'retail'
+  | 'pets'
+  | 'automotive'
+  | 'custom';
+
 export type Merchant = Omit<
   Database['public']['Tables']['merchants']['Row'],
   | 'tier_config'
@@ -42,6 +53,7 @@ export type Merchant = Omit<
   | 'card_morphology'
   | 'card_gradient'
   | 'reward_milestones'
+  | 'business_vertical'
 > & {
   tier_config?: TierConfig;
   preconfigured_rewards?: [string, string, string];
@@ -52,6 +64,7 @@ export type Merchant = Omit<
   card_morphology?: CardMorphology;
   card_gradient?: CardGradientConfig;
   reward_milestones?: RewardMilestone[];
+  business_vertical?: BusinessVerticalId;
 };
 export type Location = Database['public']['Tables']['locations']['Row'];
 export type Employee = Omit<
@@ -232,6 +245,19 @@ export const MerchantSettingsSchema = z.object({
     ])
     .optional(),
   tier_config: TierConfigSchema.optional(),
+  business_vertical: z
+    .enum([
+      'cafe',
+      'barbershop',
+      'beauty_spa',
+      'restaurant',
+      'fitness',
+      'retail',
+      'pets',
+      'automotive',
+      'custom',
+    ])
+    .optional(),
 });
 
 export type MerchantSettingsInput = z.infer<typeof MerchantSettingsSchema>;

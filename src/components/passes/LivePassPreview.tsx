@@ -1,33 +1,37 @@
 'use client';
 
 import React, { useState, useRef, useCallback } from 'react';
-import { 
-  Sparkles, 
-  MapPin, 
-  RotateCw, 
-  Calendar, 
-  Gift, 
-  ShieldCheck, 
+import {
+  Sparkles,
+  MapPin,
+  RotateCw,
+  Calendar,
+  Gift,
+  ShieldCheck,
   Smartphone,
-  Crown, 
-  Percent, 
-  Shield, 
-  QrCode,
+  Crown,
+  Percent,
   Award,
   Layers,
-  CheckCircle2
+  CheckCircle2,
+  Check,
+  Star,
+  Bell,
 } from 'lucide-react';
-import { StampsVisualizer } from './StampsVisualizer';
+import { StampsVisualizer, renderVerticalStampIcon } from './StampsVisualizer';
 import { RealQrCode } from './RealQrCode';
-import { 
-  LoyaltyTier, 
-  CardPattern, 
-  LoyaltyProgramMode, 
-  CardMorphology, 
+import {
+  getVerticalPreset,
+  type BusinessVerticalId,
+} from '@/lib/presets/business-verticals';
+import {
+  LoyaltyTier,
+  CardPattern,
+  LoyaltyProgramMode,
+  CardMorphology,
   CardGradientConfig,
-  RewardMilestone 
+  RewardMilestone,
 } from '@/types/domain';
-import { getTierMeta } from '@/lib/store/fidelizia-store';
 import { cn } from '@/lib/utils';
 
 export interface LivePassPreviewProps {
@@ -39,6 +43,7 @@ export interface LivePassPreviewProps {
   rewardDescription: string;
   passType: 'apple' | 'google';
   brandColor?: string;
+  businessVertical?: BusinessVerticalId;
   loyaltyTier?: LoyaltyTier;
   loyaltyProgramMode?: LoyaltyProgramMode;
   cardMorphology?: CardMorphology;
@@ -55,8 +60,8 @@ export interface LivePassPreviewProps {
   className?: string;
 }
 
-function SvgQrCode({ value, size = 130 }: { value: string; size?: number }) {
-  return <RealQrCode value={value} size={size} />;
+function SvgQrCode({ value, size = 130, className }: { value: string; size?: number; className?: string }) {
+  return <RealQrCode value={value} size={size} className={className} />;
 }
 
 // Micro-Chip EMV Virtual con Acabado Adaptado al Rango y Micro-Líneas Láser
@@ -439,6 +444,7 @@ export function LivePassPreview({
   rewardDescription,
   passType,
   brandColor = '#8b5cf6',
+  businessVertical = 'custom',
   loyaltyTier = 'bronze',
   loyaltyProgramMode = 'multi_tier',
   cardMorphology = 'orthogonal',
@@ -448,14 +454,22 @@ export function LivePassPreview({
   customReward,
   discountPercentage,
   nextReservationDate,
-  locationAddress = 'Calle 85 # 11-53, Chapinero, Bogotá',
+  locationAddress = 'Sede Principal',
   cardPattern,
   showEmvChip = true,
   showHologram = true,
   className,
 }: LivePassPreviewProps) {
+  const [viewMode, setViewMode] = useState<'3d' | 'wallet'>('3d');
   const [isFlipped, setIsFlipped] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+
+  const verticalPreset = getVerticalPreset(businessVertical);
+  const effectiveBrandColor = brandColor || verticalPreset.defaultBrandColor;
+  const safeTotal = Math.max(1, totalNeeded);
+  const safeCurrent = Math.max(0, currentStamps);
+  const isRewardReady = safeCurrent >= safeTotal;
+  const effectiveReward = customReward || rewardDescription || verticalPreset.defaultReward;
 
   // Estados para física de inclinación 3D (3D Card Tilt) y foco de luz especular
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
@@ -493,40 +507,292 @@ export function LivePassPreview({
   const isSingleCard = loyaltyProgramMode === 'single_card';
 
   // Configuración visual según el modo
-  const tierVisuals = getTierCardVisuals(loyaltyTier, cardPattern, brandColor);
+  const tierVisuals = getTierCardVisuals(loyaltyTier, cardPattern, effectiveBrandColor);
   const morphClasses = getMorphologyClasses(cardMorphology);
 
   // Degradado y estilos para Tarjeta Única
-  const singleCardBg = cardGradient 
-    ? `linear-gradient(${cardGradient.angle || 180}deg, ${cardGradient.from} 0%, ${cardGradient.via ? `${cardGradient.via} 50%, ` : ''}${cardGradient.to} 100%)`
+  const resolvedGradient = cardGradient || verticalPreset.defaultGradient;
+  const singleCardBg = resolvedGradient
+    ? `linear-gradient(${resolvedGradient.angle || 180}deg, ${resolvedGradient.from} 0%, ${resolvedGradient.via ? `${resolvedGradient.via} 50%, ` : ''}${resolvedGradient.to} 100%)`
     : `linear-gradient(180deg, #18181b 0%, #09090b 100%)`;
 
-  const activeAccentColor = isSingleCard ? brandColor : tierVisuals.accentColor;
+  const activeAccentColor = isSingleCard ? effectiveBrandColor : tierVisuals.accentColor;
   const activePattern = isSingleCard ? (cardPattern || 'guilloche') : tierVisuals.pattern;
+  const lockscreenSample = verticalPreset.pushTemplates[0];
 
   return (
     <div className={cn('w-full max-w-sm mx-auto select-none', className)}>
-      {/* Barra de Controles Superiores */}
-      <div className="flex items-center justify-end mb-3 text-xs text-zinc-400 px-1">
-        <button
-          onClick={() => setIsFlipped(!isFlipped)}
-          className="flex items-center gap-1.5 hover:text-white transition-all bg-white/5 hover:bg-white/10 px-2.5 py-1 rounded-md text-[11px] font-mono border border-white/10 shadow-sm"
+      {/* Barra de Controles Superiores: Toggle Tarjeta 3D vs Vista Wallet Celular */}
+      <div className="flex items-center justify-between gap-2 mb-3 text-xs text-zinc-400 px-1">
+        <div
+          role="tablist"
+          aria-label="Modo de vista del pase"
+          className="inline-flex items-center p-0.5 rounded-lg bg-black/60 border border-white/10 shadow-inner"
         >
-          <RotateCw className="w-3 h-3 text-champagne" />
-          {isFlipped ? 'Ver Frente' : 'Girar Reverso'}
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === '3d'}
+            onClick={() => setViewMode('3d')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono transition-all',
+              viewMode === '3d'
+                ? 'bg-white/15 text-white font-semibold shadow-sm border border-white/10'
+                : 'text-zinc-400 hover:text-zinc-200'
+            )}
+          >
+            <Layers className="w-3 h-3 text-champagne" />
+            <span>Tarjeta 3D</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'wallet'}
+            onClick={() => setViewMode('wallet')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono transition-all',
+              viewMode === 'wallet'
+                ? 'bg-white/15 text-white font-semibold shadow-sm border border-white/10'
+                : 'text-zinc-400 hover:text-zinc-200'
+            )}
+          >
+            <Smartphone className="w-3 h-3 text-champagne" />
+            <span>Vista Wallet Celular</span>
+          </button>
+        </div>
+
+        {viewMode === '3d' && (
+          <button
+            type="button"
+            onClick={() => setIsFlipped(!isFlipped)}
+            className="flex items-center gap-1.5 hover:text-white transition-all bg-white/5 hover:bg-white/10 px-2.5 py-1 rounded-md text-[11px] font-mono border border-white/10 shadow-sm"
+          >
+            <RotateCw className="w-3 h-3 text-champagne" />
+            {isFlipped ? 'Ver Frente' : 'Girar'}
+          </button>
+        )}
       </div>
 
-      {/* Contenedor Giratorio 3D con Soporte de Puntero Interactivo */}
-      <div
-        ref={cardRef}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        style={{
-          perspective: 1200,
-        }}
-        className="w-full relative transition-transform duration-200 ease-out"
-      >
+      {viewMode === 'wallet' ? (
+        /* ============================================================== */
+        /* VISTA WALLET CELULAR (APPLE WALLET / GOOGLE WALLET + PUSH)     */
+        /* ============================================================== */
+        <div className="rounded-[34px] bg-gradient-to-b from-zinc-800/80 via-zinc-950 to-black p-[2px] shadow-[0_28px_70px_-15px_rgba(0,0,0,0.95)]">
+          <div className="rounded-[32px] bg-gradient-to-b from-[#111116] via-[#0a0a0e] to-[#050507] border border-white/[0.08] p-3.5 space-y-3">
+            {/* Barra de estado realista de smartphone + Dynamic Island */}
+            <div className="flex items-center justify-between px-2 pt-0.5 text-[10px] font-mono text-zinc-300">
+              <span className="font-semibold tabular-nums tracking-tight">9:41</span>
+              <div className="w-20 h-4 rounded-full bg-black border border-white/10 flex items-center justify-end px-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-zinc-800 ring-1 ring-white/15" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="flex items-end gap-[1.5px] h-2.5">
+                  <span className="w-[2px] h-1 bg-zinc-400 rounded-full" />
+                  <span className="w-[2px] h-1.5 bg-zinc-300 rounded-full" />
+                  <span className="w-[2px] h-2 bg-zinc-200 rounded-full" />
+                  <span className="w-[2px] h-2.5 bg-white rounded-full" />
+                </span>
+                <span className="w-4 h-2 rounded-[3px] border border-zinc-400 p-[1px] flex items-center">
+                  <span className="w-full h-full bg-emerald-400 rounded-[1.5px]" />
+                </span>
+              </div>
+            </div>
+
+            {/* Indicador de plataforma nativa */}
+            <div className="flex items-center justify-between px-1.5 text-[10px] font-mono">
+              <span className="font-semibold text-zinc-200 tracking-wide">
+                {passType === 'apple' ? 'Apple Wallet · PassKit' : 'Google Wallet · Loyalty'}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-400/25 text-[9px] text-emerald-300 font-semibold">
+                <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                Sincronizado
+              </span>
+            </div>
+
+            {/* Notificación realista en pantalla de bloqueo */}
+            <div className="rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/[0.12] p-3 shadow-lg text-left">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 border border-white/25 text-white shadow-sm"
+                    style={{ backgroundColor: activeAccentColor }}
+                  >
+                    {renderVerticalStampIcon(verticalPreset.stampIcon, 'w-3 h-3')}
+                  </div>
+                  <span className="text-[11px] font-semibold text-white truncate">{merchantName}</span>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[9px] font-mono text-zinc-400 shrink-0">
+                  <Bell className="w-2.5 h-2.5" />
+                  ahora
+                </span>
+              </div>
+              <p className="text-[11.5px] font-semibold text-white leading-snug">
+                {isRewardReady
+                  ? `¡Premio desbloqueado! Reclama: ${effectiveReward}`
+                  : lockscreenSample?.title || `Tu tarjeta se actualizó a ${safeCurrent}/${safeTotal} sellos`}
+              </p>
+              <p className="text-[10.5px] text-zinc-300/85 leading-snug mt-0.5 line-clamp-2">
+                {isRewardReady
+                  ? `Presenta tu pase en ${merchantName} para canjear tu recompensa.`
+                  : lockscreenSample?.message ||
+                    `Llevas ${safeCurrent} de ${safeTotal} sellos para tu recompensa en ${merchantName}.`}
+              </p>
+            </div>
+
+            {/* Tarjeta nativa dentro de Apple Wallet / Google Wallet */}
+            <div
+              className={cn(
+                'overflow-hidden border border-white/15 shadow-2xl text-left relative',
+                passType === 'google' ? 'rounded-[24px]' : 'rounded-2xl'
+              )}
+              style={{ background: singleCardBg }}
+            >
+              <CardPatternBackground pattern={activePattern} color={activeAccentColor} />
+
+              {/* Header del pase nativo */}
+              <div className="px-3.5 pt-3.5 pb-2.5 relative z-10 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={cn(
+                      'w-9 h-9 flex items-center justify-center border text-white shadow-md shrink-0',
+                      passType === 'google' ? 'rounded-full' : 'rounded-xl'
+                    )}
+                    style={{
+                      backgroundColor: `${activeAccentColor}2e`,
+                      borderColor: `${activeAccentColor}75`,
+                    }}
+                  >
+                    <span style={{ color: activeAccentColor }}>
+                      {renderVerticalStampIcon(verticalPreset.stampIcon, 'w-4 h-4')}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-white truncate leading-tight">{merchantName}</p>
+                    <p className="text-[9px] font-mono uppercase tracking-[0.14em] text-zinc-300/85 truncate mt-0.5">
+                      {verticalPreset.label}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className="px-2 py-0.5 rounded-full text-[8.5px] font-mono font-bold uppercase tracking-[0.12em] border shrink-0"
+                  style={{
+                    borderColor: `${activeAccentColor}75`,
+                    backgroundColor: `${activeAccentColor}24`,
+                    color: '#ffffff',
+                  }}
+                >
+                  {isSingleCard ? 'CLUB VIP' : tierVisuals.label}
+                </span>
+              </div>
+
+              {/* Strip / Hero Banner con medallones luminosos (fiel al PNG nativo) */}
+              <div className="mx-3 mb-3 rounded-xl bg-black/45 border border-white/10 p-2.5 relative z-10 backdrop-blur-sm">
+                <div className="flex items-center justify-between text-[9.5px] font-mono mb-2">
+                  <span className="text-zinc-300 uppercase tracking-[0.14em] font-semibold">
+                    {isRewardReady ? 'Premio desbloqueado' : 'Progreso de sellos'}
+                  </span>
+                  <span className="font-bold tabular-nums" style={{ color: activeAccentColor }}>
+                    {safeCurrent} / {safeTotal}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {Array.from({ length: Math.min(safeTotal, 10) }, (_, idx) => {
+                    const num = idx + 1;
+                    const filled = num <= safeCurrent;
+                    const isNext = num === safeCurrent + 1 && !isRewardReady;
+                    const isGoal = num === Math.min(safeTotal, 10);
+                    return (
+                      <div
+                        key={num}
+                        className={cn(
+                          'h-7 rounded-full flex items-center justify-center border transition-all',
+                          filled
+                            ? 'text-white shadow-sm'
+                            : 'bg-black/55 text-zinc-500',
+                          !filled && !isNext && !isGoal && 'border-white/15',
+                          isNext && 'border-dashed'
+                        )}
+                        style={
+                          filled
+                            ? {
+                                background: `linear-gradient(135deg, ${activeAccentColor} 0%, ${activeAccentColor}bb 100%)`,
+                                borderColor: 'rgba(255,255,255,0.45)',
+                                boxShadow: `0 0 10px ${activeAccentColor}40`,
+                              }
+                            : isNext || isGoal
+                              ? { borderColor: `${activeAccentColor}90` }
+                              : undefined
+                        }
+                      >
+                        {filled ? (
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        ) : isGoal ? (
+                          <Star
+                            className="w-3 h-3"
+                            style={{ color: activeAccentColor, fill: `${activeAccentColor}25` }}
+                          />
+                        ) : (
+                          <span
+                            className="text-[9px] font-mono font-bold tabular-nums"
+                            style={isNext ? { color: activeAccentColor } : undefined}
+                          >
+                            {num}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Campos nativos de Wallet + Placa QR de alto contraste */}
+              <div className="px-3.5 pb-3.5 pt-2.5 space-y-3 bg-black/40 border-t border-white/10 relative z-10">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[8.5px] font-mono uppercase tracking-[0.14em] text-zinc-400 block">
+                      Titular
+                    </span>
+                    <span className="text-xs font-semibold text-white truncate block mt-0.5">
+                      {customerName}
+                    </span>
+                  </div>
+                  <div className="text-right min-w-0">
+                    <span className="text-[8.5px] font-mono uppercase tracking-[0.14em] text-zinc-400 block">
+                      Recompensa
+                    </span>
+                    <span className="text-xs font-medium text-champagne-light line-clamp-1 mt-0.5">
+                      {effectiveReward}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Placa QR blanca estilo Apple/Google Wallet para escaneo instantáneo */}
+                <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-white shadow-md">
+                  <SvgQrCode value={passSerialNumber} size={108} className="shadow-none" />
+                  <span className="mt-1 font-mono text-[9px] tracking-[0.18em] text-zinc-800 font-bold">
+                    {passSerialNumber}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Indicador inferior de gesto del teléfono */}
+            <div className="flex justify-center pt-0.5">
+              <div className="w-24 h-1 rounded-full bg-white/20" />
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Contenedor Giratorio 3D con Soporte de Puntero Interactivo */
+        <div
+          ref={cardRef}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={handleMouseLeave}
+          style={{
+            perspective: 1200,
+          }}
+          className="w-full relative transition-transform duration-200 ease-out"
+        >
         <div
           className={cn(
             'relative w-full transition-all duration-700 [transform-style:preserve-3d]',
@@ -578,23 +844,23 @@ export function LivePassPreview({
             />
 
             {/* HEADER DE LA TARJETA */}
-            <div className="flex items-start justify-between border-b border-white/10 pb-3 mb-2.5 relative z-10">
-              <div className="flex items-center gap-2.5">
-                <div 
-                  className="w-8 h-8 rounded-lg border flex items-center justify-center shadow-md"
-                  style={{ backgroundColor: `${activeAccentColor}25`, borderColor: `${activeAccentColor}50` }}
+            <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-3 mb-2.5 relative z-10">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-8 h-8 rounded-lg border flex items-center justify-center shadow-md shrink-0"
+                  style={{ backgroundColor: `${activeAccentColor}25`, borderColor: `${activeAccentColor}60`, color: activeAccentColor }}
                 >
-                  <Sparkles className="w-4 h-4 text-champagne" />
+                  {renderVerticalStampIcon(verticalPreset.stampIcon, 'w-4 h-4')}
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-white tracking-wide">{merchantName}</h4>
-                  <p className="text-[10px] font-mono uppercase tracking-widest font-semibold" style={{ color: activeAccentColor }}>
-                    {isSingleCard ? 'TARJETA DE LEALTAD' : tierVisuals.tierTitle}
+                <div className="min-w-0 text-left">
+                  <h4 className="text-sm font-bold text-white tracking-wide truncate">{merchantName}</h4>
+                  <p className="text-[10px] font-mono uppercase tracking-widest font-semibold truncate" style={{ color: activeAccentColor }}>
+                    {isSingleCard ? verticalPreset.label : tierVisuals.tierTitle}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {showHologram && <HologramSeal gradient={tierVisuals.hologramGrad} />}
               </div>
             </div>
@@ -670,9 +936,9 @@ export function LivePassPreview({
             {customReward && (
               <div className="p-2 rounded-xl bg-champagne/10 border border-champagne/30 flex items-center gap-2 mb-2.5 relative z-10">
                 <Gift className="w-3.5 h-3.5 text-champagne shrink-0" />
-                <div className="text-left">
+                <div className="text-left min-w-0">
                   <span className="text-[8.5px] font-mono text-champagne uppercase tracking-wider block font-bold">
-                    🎁 Beneficio de Autor
+                    Beneficio de Autor
                   </span>
                   <span className="text-xs font-semibold text-white line-clamp-1">{customReward}</span>
                 </div>
@@ -686,6 +952,7 @@ export function LivePassPreview({
                 totalNeeded={totalNeeded} 
                 brandColor={activeAccentColor}
                 milestones={rewardMilestones}
+                businessVertical={businessVertical}
               />
             </div>
 
@@ -777,7 +1044,8 @@ export function LivePassPreview({
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

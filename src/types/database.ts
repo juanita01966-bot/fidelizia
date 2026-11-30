@@ -20,6 +20,16 @@ export type FraudAlertType =
 export type FraudSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type RfmSegment = 'champion' | 'loyal' | 'at_risk' | 'hibernating' | 'new';
 export type LoyaltyTierDb = 'bronze' | 'silver' | 'gold' | 'champion';
+export type BusinessVerticalDb =
+  | 'cafe'
+  | 'barbershop'
+  | 'beauty_spa'
+  | 'restaurant'
+  | 'fitness'
+  | 'retail'
+  | 'pets'
+  | 'automotive'
+  | 'custom';
 
 export interface Database {
   public: {
@@ -48,6 +58,7 @@ export interface Database {
           card_morphology: string;
           card_gradient: Json;
           reward_milestones: Json;
+          business_vertical: BusinessVerticalDb;
           is_active: boolean;
           created_at: string;
           updated_at: string;
@@ -75,6 +86,7 @@ export interface Database {
           card_morphology?: string;
           card_gradient?: Json;
           reward_milestones?: Json;
+          business_vertical?: BusinessVerticalDb;
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;

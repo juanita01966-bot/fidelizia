@@ -1,6 +1,7 @@
 import type { SupabaseAdminClient } from '@/lib/supabase/server';
 import type { Database, Json } from '@/types/database';
 import type {
+  BusinessVerticalId,
   CardGradientConfig,
   CardMorphology,
   CardPattern,
@@ -50,6 +51,7 @@ export function mapMerchantRow(row: MerchantRow): Merchant {
       angle: 180,
     },
     reward_milestones: (row.reward_milestones as unknown as RewardMilestone[] | undefined) ?? [],
+    business_vertical: (row.business_vertical as BusinessVerticalId | undefined) ?? 'custom',
   };
 }
 
@@ -123,6 +125,9 @@ export const merchantRepo = {
     }
     if (patch.tier_config !== undefined) {
       updatePayload.tier_config = patch.tier_config as unknown as Json;
+    }
+    if (patch.business_vertical !== undefined) {
+      updatePayload.business_vertical = patch.business_vertical;
     }
 
     const { data, error } = await client

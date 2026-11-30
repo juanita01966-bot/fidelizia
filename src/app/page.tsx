@@ -26,6 +26,7 @@ import {
   generateWhatsAppPassLink,
 } from '@/lib/pwa/pwa-helper';
 import { INITIAL_MERCHANT } from '@/lib/store/fidelizia-store';
+import { getVerticalPreset, inferMerchantVertical } from '@/lib/presets/business-verticals';
 import { getSessionManager } from '@/lib/store/auth-session';
 import { AdminLogin } from '@/components/dashboard/AdminLogin';
 import { UnifiedDashboard } from '@/components/dashboard/UnifiedDashboard';
@@ -127,8 +128,13 @@ export default function HomePage() {
     setSelectedPassType(iosDetected ? 'apple' : 'google');
 
     const controller = new AbortController();
+    const initialSearchParams = new URLSearchParams(window.location.search);
+    const requestedSlug =
+      initialSearchParams.get('merchant')?.trim() ||
+      initialSearchParams.get('slug')?.trim() ||
+      'cafe-canelo';
 
-    fetch('/api/v1/merchant/settings?slug=cafe-canelo', {
+    fetch(`/api/v1/merchant/settings?slug=${encodeURIComponent(requestedSlug)}`, {
       signal: controller.signal,
       cache: 'no-store',
     })
@@ -457,6 +463,8 @@ export default function HomePage() {
   const previewStamps = registeredData?.currentStamps ?? 1;
   const previewTier: LoyaltyTier = registeredData?.loyaltyTier || 'bronze';
   const previewRedeemed = registeredData?.totalRewardsRedeemed ?? 0;
+  const merchantVertical = inferMerchantVertical(merchant);
+  const verticalPreset = getVerticalPreset(merchantVertical);
 
   return (
     <div className="min-h-screen bg-background relative overflow-hidden flex flex-col justify-between text-left">
@@ -473,7 +481,9 @@ export default function HomePage() {
               <span className="text-sm font-bold text-white tracking-tight flex items-center gap-1.5">
                 {merchant.name}
               </span>
-              <span className="text-[10px] text-zinc-400 font-mono block">Club de Lealtad Digital</span>
+              <span className="text-[10px] text-zinc-400 font-mono block">
+                {verticalPreset.label} · Club de Lealtad Digital
+              </span>
             </div>
           </div>
         </div>
@@ -782,6 +792,7 @@ export default function HomePage() {
               rewardDescription={merchant.reward_description}
               passType={registeredData?.passType ?? selectedPassType}
               brandColor={merchant.brand_color}
+              businessVertical={merchantVertical}
               loyaltyTier={previewTier}
               totalRewardsRedeemed={previewRedeemed}
               customReward={registeredData?.customReward ?? null}
@@ -826,6 +837,7 @@ export default function HomePage() {
               rewardDescription={merchant.reward_description}
               passType={registeredData?.passType ?? selectedPassType}
               brandColor={merchant.brand_color}
+              businessVertical={merchantVertical}
               loyaltyTier={previewTier}
               totalRewardsRedeemed={previewRedeemed}
               customReward={registeredData?.customReward ?? null}

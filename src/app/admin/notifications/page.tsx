@@ -1,37 +1,84 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { BellRing, Send, Sparkles, MapPin } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BellRing, Send, Sparkles, MapPin, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { soundEngine } from '@/lib/audio/sound-effects';
+import { getVerticalPreset, inferMerchantVertical } from '@/lib/presets/business-verticals';
 import type { Customer, Location, Merchant } from '@/types/domain';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
+
+interface WalletDiagnosticsResponse {
+  googleWallet?: {
+    configured: boolean;
+    hasIssuerId?: boolean;
+    hasServiceAccountEmail?: boolean;
+    hasPrivateKey?: boolean;
+    privateKeyValidFormat?: boolean;
+  };
+  appleWallet?: {
+    configured: boolean;
+    hasPassTypeId?: boolean;
+    hasTeamId?: boolean;
+    hasWwdrCert?: boolean;
+    hasSignerCert?: boolean;
+    hasSignerKey?: boolean;
+    hasWebServiceUrl?: boolean;
+    isHttpsWebService?: boolean;
+    registeredDevicesCount?: number;
+  };
+  registeredAppleDevices?: number;
+  warnings?: string[];
+}
 
 export default function NotificationsPage() {
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [applePassesCount, setApplePassesCount] = useState<number>(0);
 
   const [segment, setSegment] = useState<string>('all');
   const [title, setTitle] = useState('Hoy 2x1 para miembros VIP');
   const [body, setBody] = useState('Presenta tu tarjeta en caja hoy y recibe beneficio especial.');
   const [isSending, setIsSending] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<WalletDiagnosticsResponse | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  const verticalPreset = useMemo(
+    () => getVerticalPreset(inferMerchantVertical(merchant)),
+    [merchant]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/v1/admin/overview', {
-      cache: 'no-store',
-      credentials: 'include',
-      signal: controller.signal,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        if (data.merchant) setMerchant(data.merchant);
-        if (data.locations) setLocations(data.locations);
-        if (data.customers) setCustomers(data.customers);
+    Promise.all([
+      fetch('/api/v1/admin/overview', {
+        cache: 'no-store',
+        credentials: 'include',
+        signal: controller.signal,
+      }).then((res) => (res.ok ? res.json() : null)),
+      fetch('/api/v1/notifications/push', {
+        cache: 'no-store',
+        credentials: 'include',
+        signal: controller.signal,
+      }).then((res) => (res.ok ? res.json() : null)),
+    ])
+      .then(([overview, diag]) => {
+        if (overview) {
+          if (overview.merchant) setMerchant(overview.merchant);
+          if (overview.locations) setLocations(overview.locations);
+          if (overview.customers) setCustomers(overview.customers);
+          if (Array.isArray(overview.passes)) {
+            setApplePassesCount(
+              overview.passes.filter((p: { pass_type?: string }) => p.pass_type === 'apple').length
+            );
+          }
+        }
+        if (diag) {
+          setDiagnostics(diag);
+        }
       })
       .catch(() => {
         // Ignore abort
@@ -44,6 +91,7 @@ export default function NotificationsPage() {
     if (!title.trim() || !body.trim()) return;
 
     setIsSending(true);
+    setPushError(null);
     try {
       const response = await fetch('/api/v1/notifications/push', {
         method: 'POST',
@@ -58,7 +106,16 @@ export default function NotificationsPage() {
 
       const data = await response.json();
       if (!response.ok || !data.success) {
-        throw new Error(data.message || data.error || 'Error al emitir campaña push');
+        let actionableMsg = data.message || data.error || 'Error al emitir campaña push';
+        if (response.status === 404) {
+          actionableMsg =
+            '404 · No hay pases activos en este segmento o el cliente aún no ha guardado su tarjeta en Wallet.';
+        } else if (response.status === 429) {
+          actionableMsg =
+            '429 · Límite de envíos alcanzado (rate limit o cuota diaria de 3 alertas/24h de Google Wallet).';
+        }
+        setPushError(actionableMsg);
+        throw new Error(actionableMsg);
       }
 
       soundEngine.playRedeemCelebration();
@@ -82,6 +139,53 @@ export default function NotificationsPage() {
   const countBySegment = (seg: string) =>
     customers.filter((c) => c.rfm_segment === seg).length;
 
+  const registeredAppleDevices =
+    diagnostics?.appleWallet?.registeredDevicesCount ?? diagnostics?.registeredAppleDevices;
+
+  const diagnosticWarnings = useMemo(() => {
+    const warnings: string[] = [];
+    if (Array.isArray(diagnostics?.warnings)) {
+      warnings.push(...diagnostics.warnings);
+    }
+
+    if (diagnostics?.appleWallet) {
+      if (!diagnostics.appleWallet.isHttpsWebService) {
+        warnings.push(
+          'Apple Wallet (HTTPS requerido): El servidor actual no usa un dominio HTTPS público (ej. localhost/HTTP). iOS bloquea el registro de dispositivos para push APNs hasta desplegar en HTTPS.'
+        );
+      }
+      if (!diagnostics.appleWallet.configured) {
+        const missingApple: string[] = [];
+        if (!diagnostics.appleWallet.hasPassTypeId) missingApple.push('APPLE_PASS_TYPE_ID');
+        if (!diagnostics.appleWallet.hasTeamId) missingApple.push('APPLE_TEAM_ID');
+        if (!diagnostics.appleWallet.hasWwdrCert) missingApple.push('APPLE_WWDR_CERT_BASE64');
+        if (!diagnostics.appleWallet.hasSignerCert) missingApple.push('APPLE_SIGNER_CERT_BASE64');
+        if (!diagnostics.appleWallet.hasSignerKey) missingApple.push('APPLE_SIGNER_KEY_BASE64');
+        warnings.push(
+          `Certificados Apple Wallet pendientes: configura ${missingApple.join(', ') || 'los certificados .p12/WWDR'} para firmar .pkpass y enviar APNs.`
+        );
+      } else if (registeredAppleDevices === 0) {
+        warnings.push(
+          'Apple Wallet: Hay 0 dispositivos iOS registrados vía WebService. Instala primero un archivo .pkpass en un iPhone para recibir push APNs.'
+        );
+      }
+    }
+
+    if (diagnostics?.googleWallet && !diagnostics.googleWallet.configured) {
+      const missingGoogle: string[] = [];
+      if (!diagnostics.googleWallet.hasIssuerId) missingGoogle.push('GOOGLE_ISSUER_ID');
+      if (!diagnostics.googleWallet.hasServiceAccountEmail) missingGoogle.push('GOOGLE_SERVICE_ACCOUNT_EMAIL');
+      if (!diagnostics.googleWallet.hasPrivateKey || !diagnostics.googleWallet.privateKeyValidFormat) {
+        missingGoogle.push('GOOGLE_PRIVATE_KEY (PEM válido)');
+      }
+      warnings.push(
+        `Google Wallet incompleto: falta configurar ${missingGoogle.join(', ')}.`
+      );
+    }
+
+    return [...new Set(warnings)];
+  }, [diagnostics, registeredAppleDevices]);
+
   return (
     <div className="space-y-6 text-left">
       <div>
@@ -92,6 +196,77 @@ export default function NotificationsPage() {
         <p className="text-xs text-zinc-400 mt-1">
           Envía mensajes directos a la pantalla de bloqueo de tus clientes mediante APNs (Apple) y Google Wallet REST API.
         </p>
+      </div>
+
+      {/* Estado Real de Notificaciones Wallet */}
+      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="flex items-start gap-3">
+            {diagnostics?.googleWallet?.configured ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            )}
+            <div className="text-xs space-y-1">
+              <p className="font-semibold text-white">
+                Estado Real · Google Wallet:{' '}
+                <span className={diagnostics?.googleWallet?.configured ? 'text-emerald-400' : 'text-amber-300'}>
+                  {diagnostics?.googleWallet?.configured ? 'Configurado' : 'Credenciales Incompletas'}
+                </span>
+              </p>
+              <p className="text-zinc-400">
+                Issuer ID: {diagnostics?.googleWallet?.hasIssuerId ? 'OK' : 'Falta'} · Service Account:{' '}
+                {diagnostics?.googleWallet?.hasServiceAccountEmail ? 'OK' : 'Falta'} · Llave PEM:{' '}
+                {diagnostics?.googleWallet?.privateKeyValidFormat ? 'Válida' : 'Revisar'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            {diagnostics?.appleWallet?.configured ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            )}
+            <div className="text-xs space-y-1">
+              <p className="font-semibold text-white">
+                Estado Real · Apple Wallet APNs:{' '}
+                <span className={diagnostics?.appleWallet?.configured ? 'text-emerald-400' : 'text-amber-300'}>
+                  {diagnostics?.appleWallet?.configured ? 'Configurado' : 'Certificados Pendientes'}
+                </span>
+              </p>
+              <p className="text-zinc-400">
+                HTTPS WebService: {diagnostics?.appleWallet?.isHttpsWebService ? 'Activo' : 'Inactivo/HTTP'} · Certificados:{' '}
+                {diagnostics?.appleWallet?.hasSignerCert && diagnostics?.appleWallet?.hasWwdrCert ? 'OK' : 'Faltan'} · Dispositivos iOS registrados:{' '}
+                {typeof registeredAppleDevices === 'number' ? registeredAppleDevices : `${applePassesCount} pases`}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {diagnosticWarnings.length > 0 && (
+          <div className="space-y-2 border-t border-white/10 pt-3">
+            {diagnosticWarnings.map((warning, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span>{warning}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-[11px] text-zinc-400 space-y-1">
+          <p className="font-semibold text-zinc-200">Guía rápida de códigos Google Wallet (404 / 429):</p>
+          <p>
+            <strong className="text-zinc-200">HTTP 404:</strong> El cliente generó su pase pero aún no presionó &ldquo;Guardar en Google Wallet&rdquo;. Pídele abrir su enlace de registro y guardarlo primero.
+          </p>
+          <p>
+            <strong className="text-zinc-200">HTTP 429:</strong> Google limita a <strong>3 notificaciones push cada 24h</strong> por tarjeta; al superarlo, el sistema aplica actualización silenciosa del mensaje en el reverso del pase.
+          </p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
@@ -158,6 +333,35 @@ export default function NotificationsPage() {
                   <strong>Entrega Nativa:</strong> Google Wallet utiliza <code>addMessage (TEXT_AND_NOTIFY)</code> respetando la cuota de 3 alertas/24h, y Apple Wallet envía APNs HTTP/2 con actualización del campo <code>changeMessage</code>.
                 </span>
               </div>
+
+              <div>
+                <span className="text-xs font-mono text-zinc-400 block mb-1.5">
+                  Plantillas 1-Click ({verticalPreset.label})
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {verticalPreset.pushTemplates.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        setTitle(tpl.title);
+                        setBody(tpl.message);
+                      }}
+                      className="text-left rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 hover:border-brand-400/50 hover:bg-brand-500/10 transition-colors"
+                    >
+                      <p className="text-[11px] font-semibold text-white truncate">{tpl.title}</p>
+                      <p className="text-[10px] text-zinc-400 line-clamp-1">{tpl.message}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {pushError && (
+                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-200 flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{pushError}</span>
+                </div>
+              )}
 
               <Button type="submit" variant="primary" size="md" isLoading={isSending} className="w-full">
                 <Send className="w-4 h-4 mr-2" />

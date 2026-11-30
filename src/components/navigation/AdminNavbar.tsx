@@ -17,7 +17,6 @@ import {
   Menu,
   X,
   LogOut,
-  Trophy,
 } from 'lucide-react';
 import { getSessionManager } from '@/lib/store/auth-session';
 import { cn } from '@/lib/utils';
@@ -48,7 +47,6 @@ export function AdminNavbar() {
     { href: '/admin/dashboard', label: 'CRM & Métricas', icon: LayoutDashboard, adminOnly: false },
     { href: '/admin/card-builder', label: 'Diseño Tarjeta', icon: CreditCard, adminOnly: false },
     { href: '/admin/customers', label: 'Clientes RFM', icon: Users, adminOnly: false },
-    { href: '/admin/referrals', label: 'Embajadores QR', icon: Trophy, adminOnly: true },
     { href: '/admin/fraud-audit', label: 'Alertas Antifraude', icon: ShieldAlert, adminOnly: true },
     { href: '/admin/notifications', label: 'Push Wallet', icon: BellRing, adminOnly: false },
     { href: '/admin/bookings', label: 'Reservas', icon: Calendar, adminOnly: false },

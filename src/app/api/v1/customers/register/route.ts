@@ -1,11 +1,10 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { applyRateLimit, extractClientIp } from '@/lib/api/rate-limit';
+import { applyRateLimit } from '@/lib/api/rate-limit';
 import { parseJsonBody } from '@/lib/api/validation';
-import { customerRepo, merchantRepo, passRepo, referralRepo } from '@/lib/repositories';
+import { customerRepo, merchantRepo, passRepo } from '@/lib/repositories';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { CustomerRegisterSchema } from '@/types/domain';
-import { REFERRAL_COOKIE_NAME } from '@/types/referrals';
 
 export const runtime = 'nodejs';
 
@@ -44,7 +43,6 @@ export async function POST(req: NextRequest) {
     passType,
     merchantSlug,
     serialNumber,
-    referralCode: bodyReferralCode,
   } = parsed.data;
   const targetSlug = (merchantSlug || 'cafe-canelo').trim().toLowerCase();
 
@@ -79,32 +77,6 @@ export async function POST(req: NextRequest) {
         if (!customer) {
           throw createErr;
         }
-      }
-    }
-
-    const effectiveReferralCode =
-      bodyReferralCode?.trim() || req.cookies.get(REFERRAL_COOKIE_NAME)?.value?.trim() || null;
-
-    let referralAttribution: { attributed: boolean; promoterCode?: string } | null = null;
-    if (isNewCustomer && effectiveReferralCode) {
-      try {
-        const attrResult = await referralRepo.attributeNewCustomer(supabase, {
-          merchantId: merchant.id,
-          customerId: customer.id,
-          customerPhone: customer.phone,
-          referralCode: effectiveReferralCode,
-          ip: extractClientIp(req),
-          userAgent: req.headers.get('user-agent'),
-        });
-        if (attrResult.attributed) {
-          referralAttribution = {
-            attributed: true,
-            promoterCode: attrResult.promoterCode,
-          };
-        }
-      } catch (refErr: unknown) {
-        const refMsg = refErr instanceof Error ? refErr.message : String(refErr);
-        console.error('[Customer Register Referral Attribution Error]:', refMsg);
       }
     }
 
@@ -151,7 +123,6 @@ export async function POST(req: NextRequest) {
       {
         success: true,
         isNewCustomer,
-        referral: referralAttribution,
         customer,
         pass: safePass,
         merchant: {
