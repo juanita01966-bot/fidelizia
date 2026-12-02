@@ -5,13 +5,84 @@
 :root {
   --background: #08080a;
   --foreground: #f4f4f5;
+  --fidelizia-obsidian: #070606;
+  --fidelizia-surface: #0e0c0b;
+  --fidelizia-elevated: #161311;
+  --fidelizia-champagne: #d4a373;
+  --fidelizia-champagne-light: #e9c49a;
+  --fidelizia-emerald: #10b981;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   overflow-x: hidden;
+}
+
+/* Tipografía editorial y tabular para la landing B2B */
+.font-serif-editorial {
+  font-family: var(--font-instrument-serif), Georgia, "Times New Roman", serif;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Textura táctil sutil de grano (3%) acelerada en capa propia */
+.grain-overlay {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 220px 220px;
+}
+
+/* Sliders táctiles de la Calculadora ROI Armenia */
+.fidelizia-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 248, 238, 0.1);
+  outline: none;
+  cursor: pointer;
+}
+
+.fidelizia-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #d4a373;
+  border: 2px solid #090807;
+  box-shadow: 0 0 0 1px rgba(233, 196, 154, 0.55), 0 4px 12px rgba(0, 0, 0, 0.65);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
+}
+
+.fidelizia-slider::-webkit-slider-thumb:hover {
+  background: #e9c49a;
+  transform: scale(1.1);
+}
+
+.fidelizia-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #d4a373;
+  border: 2px solid #090807;
+  box-shadow: 0 0 0 1px rgba(233, 196, 154, 0.55), 0 4px 12px rgba(0, 0, 0, 0.65);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
+}
+
+.fidelizia-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(212, 163, 115, 0.45);
 }
 
 /* Scrollbar táctica minimalista */
@@ -78,8 +149,8 @@ body {
   --tw-enter-scale: 0.95;
 }
 
-/* Selección de texto en púrpura PBR táctico */
+/* Selección de texto cálida champagne */
 ::selection {
-  background: rgba(139, 92, 246, 0.35);
+  background: rgba(212, 163, 115, 0.3);
   color: #ffffff;
 }

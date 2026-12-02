@@ -1,16 +1,43 @@
 import type { Metadata, Viewport } from 'next';
+import {
+  Instrument_Serif,
+  JetBrains_Mono,
+  Plus_Jakarta_Sans,
+} from 'next/font/google';
 import './globals.css';
 import { Toaster } from 'sonner';
 
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-jakarta',
+  display: 'swap',
+});
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ['latin'],
+  weight: ['400'],
+  style: ['normal', 'italic'],
+  variable: '--font-instrument-serif',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'Dynamind Wallet & Retention Suite | Fidelización Nativa Apple & Google Wallet',
+  title: 'Fidelizia | Tarjetas Digitales de Sellos en Google Wallet',
   description:
-    'Sustituye tarjetas de cartón y aplicaciones pesadas por pases nativos en Apple Wallet y Google Wallet con escáner POS antifraude, CRM RFM, Review Gate y reservas sincronizadas.',
+    'Convierte las visitas en clientes fijos con tarjetas digitales de sellos en Google Wallet y pantalla de inicio sin descargar apps. Escáner POS antifraude GPS, Push RFM y Review Gate.',
   manifest: '/manifest.json',
 };
 
 export const viewport: Viewport = {
-  themeColor: '#08080a',
+  themeColor: '#070606',
   colorScheme: 'dark',
   width: 'device-width',
   initialScale: 1,
@@ -22,18 +49,22 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es" className="dark">
-      <body className="bg-background text-foreground min-h-screen antialiased flex flex-col selection:bg-brand-500/30 selection:text-white">
+    <html
+      lang="es"
+      className={`dark ${plusJakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="bg-background text-foreground min-h-screen antialiased flex flex-col selection:bg-champagne/30 selection:text-white">
         {children}
         <Toaster
           position="bottom-right"
           theme="dark"
           toastOptions={{
             style: {
-              background: '#0e0e11',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
+              background: '#0e0c0b',
+              border: '1px solid rgba(255, 248, 238, 0.1)',
               color: '#f4f4f5',
-              boxShadow: '0 0 0 1px rgba(255,255,255,0.08), 0 0 25px -5px rgba(139, 92, 246, 0.25)',
+              boxShadow:
+                '0 0 0 1px rgba(255,248,238,0.06), 0 12px 32px -8px rgba(0, 0, 0, 0.75)',
             },
           }}
         />
