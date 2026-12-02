@@ -372,6 +372,7 @@ export async function POST(req: NextRequest) {
         const gRes = await syncGooglePassStamps(passForSync, bundle.merchant, {
           customer: bundle.customer,
           notify: true,
+          requestOrigin: req.nextUrl.origin,
         });
         walletSync = {
           provider: 'google',
@@ -600,7 +601,7 @@ export async function POST(req: NextRequest) {
     let googleError: string | undefined;
 
     if (isGoogleWalletConfigured()) {
-      classSync = await ensureGoogleLoyaltyClass(merchant, locations);
+      classSync = await ensureGoogleLoyaltyClass(merchant, locations, req.nextUrl.origin);
       if (provisionPayload.passType === 'google') {
         try {
           googleSaveUrl = await generateGoogleWalletSaveUrl(

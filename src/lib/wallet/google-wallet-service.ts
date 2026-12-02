@@ -83,6 +83,48 @@ function isPublicHttpsUrl(rawUrl: string): boolean {
   }
 }
 
+function normalizeOriginCandidate(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getVercelPublicOrigin(): string | null {
+  const candidates = [
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ];
+  for (const candidate of candidates) {
+    const normalized = normalizeOriginCandidate(candidate);
+    if (normalized && isPublicHttpsUrl(normalized)) {
+      return normalized;
+    }
+  }
+  return null;
+}
+
+function getConfiguredAppOrigin(): string {
+  const explicitAppUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  if (explicitAppUrl && isPublicHttpsUrl(explicitAppUrl)) {
+    return normalizeOriginCandidate(explicitAppUrl) ?? explicitAppUrl;
+  }
+  const vercelOrigin = getVercelPublicOrigin();
+  if (vercelOrigin) {
+    return vercelOrigin;
+  }
+  return explicitAppUrl;
+}
+
 export function getGoogleWalletDiagnostics() {
   const issuerId = getGoogleIssuerId();
   const email = getGoogleServiceAccountEmail();
@@ -90,7 +132,7 @@ export function getGoogleWalletDiagnostics() {
   const hasPrivateKey = Boolean(pk && pk.length > 50);
   const privateKeyValidFormat =
     pk.includes('-----BEGIN PRIVATE KEY-----') && pk.includes('-----END PRIVATE KEY-----');
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  const appUrl = getConfiguredAppOrigin();
   const isPublicHttpsOrigin = isPublicHttpsUrl(appUrl);
 
   const warnings: string[] = [];
@@ -176,18 +218,17 @@ export function resetGoogleAuthForTests(): void {
 }
 
 function buildAllowedOrigins(requestOrigin?: string): string[] {
-  const candidates = [process.env.NEXT_PUBLIC_APP_URL, requestOrigin];
+  const candidates = [
+    getConfiguredAppOrigin(),
+    process.env.NEXT_PUBLIC_APP_URL,
+    requestOrigin,
+  ];
   const validOrigins: string[] = [];
 
   for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      const url = new URL(candidate.trim());
-      if (url.protocol === 'https:' || url.protocol === 'http:') {
-        validOrigins.push(url.origin);
-      }
-    } catch {
-      // Ignore malformed origin values
+    const normalized = normalizeOriginCandidate(candidate);
+    if (normalized) {
+      validOrigins.push(normalized);
     }
   }
 
@@ -195,19 +236,27 @@ function buildAllowedOrigins(requestOrigin?: string): string[] {
 }
 
 function resolvePrimaryOrigin(requestOrigin?: string): string | null {
-  const candidates = [requestOrigin, process.env.NEXT_PUBLIC_APP_URL];
+  const candidates = [
+    requestOrigin,
+    getConfiguredAppOrigin(),
+    process.env.NEXT_PUBLIC_APP_URL,
+  ];
+  const normalized: string[] = [];
+
   for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      const url = new URL(candidate.trim());
-      if (url.protocol === 'https:' || url.protocol === 'http:') {
-        return url.origin;
-      }
-    } catch {
-      // Ignore malformed origin values
+    const origin = normalizeOriginCandidate(candidate);
+    if (origin) {
+      normalized.push(origin);
     }
   }
-  return null;
+
+  // Prefer public HTTPS origins so Vercel/production deploys never fall back to localhost
+  const publicHttps = normalized.find((origin) => isPublicHttpsUrl(origin));
+  if (publicHttps) {
+    return publicHttps;
+  }
+
+  return normalized[0] ?? null;
 }
 
 function getMerchantAssetVersion(merchant: Merchant): string {

@@ -105,6 +105,37 @@ export default function JoinPage() {
         // Ignore abort
       });
 
+    try {
+      const urlSerial = new URLSearchParams(window.location.search).get('serial')?.trim();
+      if (urlSerial) {
+        fetch(`/api/v1/passes/status?serial=${encodeURIComponent(urlSerial)}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (!data?.serial) return;
+            if (data.merchantSlug && String(data.merchantSlug).toLowerCase() !== slug) return;
+            const resolvedPassType = data.passType === 'apple' ? 'apple' : 'google';
+            setRegisteredData({
+              customerName: data.customerName,
+              serialNumber: data.serial,
+              currentStamps: data.currentStamps ?? 1,
+              passType: resolvedPassType,
+              loyaltyTier: (data.loyaltyTier as LoyaltyTier) || 'bronze',
+            });
+            setSelectedPassType(resolvedPassType);
+            setIsRegistered(true);
+            saveActivePassSerial(data.serial);
+          })
+          .catch(() => {
+            // Keep clean onboarding form if serial is invalid or aborted
+          });
+      }
+    } catch {
+      // Ignore URL/storage errors
+    }
+
     return () => controller.abort();
   }, [slug]);
 

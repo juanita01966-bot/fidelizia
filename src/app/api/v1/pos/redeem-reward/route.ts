@@ -116,6 +116,7 @@ export async function POST(req: NextRequest) {
           syncGooglePassStamps(bundle.pass, bundle.merchant, {
             customer: bundle.customer,
             notify: true,
+            requestOrigin: req.nextUrl.origin,
           }).then((res) => {
             walletSync.google = {
               attempted: true,

@@ -95,14 +95,24 @@ export async function requestPushPermissionAndSendWelcome(customerName: string):
 }
 
 // 4. Compartir Tarjeta / Guardar en WhatsApp
-export function generateWhatsAppPassLink(merchantName: string, customerName: string, serial: string): string {
+export function generateWhatsAppPassLink(
+  merchantName: string,
+  customerName: string,
+  serial: string,
+  merchantSlug?: string
+): string {
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
-  const passUrl = `${baseUrl}/?serial=${serial}`;
+  const resolvedPath = merchantSlug?.trim()
+    ? `/join/${encodeURIComponent(merchantSlug.trim().toLowerCase())}`
+    : typeof window !== 'undefined' && window.location.pathname.startsWith('/join/')
+      ? window.location.pathname
+      : '/join/cafe-canelo';
+  const passUrl = `${baseUrl}${resolvedPath}?serial=${encodeURIComponent(serial)}`;
 
-  const message = `☕ *Mi Tarjeta Digital de Lealtad · ${merchantName}*\n\n` +
+  const message = `🎫 *Mi Tarjeta Digital de Lealtad · ${merchantName}*\n\n` +
     `👤 Titular: *${customerName}*\n` +
-    `🎫 Serie: \`${serial}\`\n\n` +
-    `📲 Guarda este enlace en tu chat personal o anclados para presentarla siempre en caja:\n` +
+    `🔖 Serie: \`${serial}\`\n\n` +
+    `📲 Guarda este enlace en tu chat personal o mensajes fijados para presentarla siempre en caja:\n` +
     `${passUrl}`;
 
   return `https://wa.me/?text=${encodeURIComponent(message)}`;

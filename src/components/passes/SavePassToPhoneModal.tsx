@@ -22,6 +22,7 @@ interface SavePassToPhoneModalProps {
   customerName: string;
   serialNumber: string;
   merchantName: string;
+  merchantSlug?: string;
 }
 
 export function SavePassToPhoneModal({
@@ -30,6 +31,7 @@ export function SavePassToPhoneModal({
   customerName,
   serialNumber,
   merchantName,
+  merchantSlug,
 }: SavePassToPhoneModalProps) {
   const [activeTab, setActiveTab] = useState<'install' | 'notifications' | 'whatsapp'>('install');
   const [notificationsGranted, setNotificationsGranted] = useState(false);
@@ -66,7 +68,7 @@ export function SavePassToPhoneModal({
   };
 
   const handleShareWhatsApp = () => {
-    const link = generateWhatsAppPassLink(merchantName, customerName, serialNumber);
+    const link = generateWhatsAppPassLink(merchantName, customerName, serialNumber, merchantSlug);
     window.open(link, '_blank', 'noopener,noreferrer');
   };
 
