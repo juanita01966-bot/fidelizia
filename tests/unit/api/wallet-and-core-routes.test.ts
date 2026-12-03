@@ -55,6 +55,8 @@ function baseEntities(): {
     scanner_geofence_meters: 250,
     opening_hours: {},
     is_active: true,
+    subscription_status: 'active',
+    current_period_end: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     created_at: now,
     updated_at: now,
   };
@@ -192,6 +194,7 @@ describe('API v1 Core & Wallet Route Handlers', () => {
     const { merchant, customer, googlePass, location } = baseEntities();
     const cashierPinHash = await hashSecret('1234', 4);
 
+    vi.spyOn(merchantRepo, 'getById').mockResolvedValue(merchant);
     vi.spyOn(employeeRepo, 'listActiveAuthCandidates').mockResolvedValue([
       {
         id: '00000000-0000-0000-0000-000000000003',

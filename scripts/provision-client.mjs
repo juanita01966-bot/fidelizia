@@ -236,6 +236,8 @@ Opciones:
   --admin-password <str>   Contraseña inicial DSB del administrador (mín. 6 caracteres)
   --admin-pin <4 digits>   PIN POS del administrador/gerente (default 9999)
   --cashier-pin <4 digits> PIN POS del cajero (default 1234)
+  --price <cop>            Precio mensual en COP (default 300000)
+  --trial-days <days>      Días de prueba gratis (default 7)
   --seed-demo-customer     Crea un cliente y tarjeta demo inicial para pruebas en celular
   --dry-run                Valida y muestra el payload normalizado sin escribir en Supabase
   --help                   Muestra esta ayuda
@@ -245,6 +247,14 @@ Opciones:
 function isMissingVerticalColumnError(error) {
   const msg = String(error?.message || error || '');
   return msg.includes('business_vertical') && /(column|schema cache|PGRST204|42703)/i.test(msg);
+}
+
+function isMissingBillingColumnError(error) {
+  const msg = String(error?.message || error || '');
+  return (
+    /(subscription_status|plan_price_cop|trial_ends_at|billing_provider)/i.test(msg) &&
+    /(column|schema cache|PGRST204|42703)/i.test(msg)
+  );
 }
 
 async function main() {
@@ -347,6 +357,10 @@ async function main() {
     process.exit(1);
   }
 
+  const planPriceCop = Math.max(0, Math.round(Number(cli.price ?? fileConfig.plan_price_cop ?? 300000)));
+  const trialDays = Math.max(1, Math.min(90, Math.round(Number(cli['trial-days'] ?? fileConfig.trial_days ?? 7))));
+  const trialEndsAt = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString();
+
   const merchantPayload = {
     name,
     slug,
@@ -368,6 +382,10 @@ async function main() {
     show_emv_chip: fileConfig.show_emv_chip ?? true,
     show_hologram: fileConfig.show_hologram ?? true,
     opening_hours: fileConfig.opening_hours || {},
+    subscription_status: 'trialing',
+    plan_price_cop: planPriceCop,
+    trial_ends_at: trialEndsAt,
+    billing_provider: fileConfig.billing_provider || 'manual',
     is_active: true,
   };
 
@@ -442,11 +460,24 @@ async function main() {
     return supabase.from('merchants').insert(payload).select('*').single();
   };
 
-  let merchantRes = await tryPersistMerchant(merchantPayload);
+  let currentPayload = { ...merchantPayload };
+  let merchantRes = await tryPersistMerchant(currentPayload);
   if (merchantRes.error && isMissingVerticalColumnError(merchantRes.error)) {
     verticalColumnFallback = true;
-    const { business_vertical: _ignored, ...fallbackPayload } = merchantPayload;
-    merchantRes = await tryPersistMerchant(fallbackPayload);
+    const { business_vertical: _ignored, ...withoutVertical } = currentPayload;
+    currentPayload = withoutVertical;
+    merchantRes = await tryPersistMerchant(currentPayload);
+  }
+  if (merchantRes.error && isMissingBillingColumnError(merchantRes.error)) {
+    const {
+      subscription_status: _s,
+      plan_price_cop: _p,
+      trial_ends_at: _t,
+      billing_provider: _b,
+      ...withoutBilling
+    } = currentPayload;
+    currentPayload = withoutBilling;
+    merchantRes = await tryPersistMerchant(currentPayload);
   }
   if (merchantRes.error || !merchantRes.data) {
     console.error('Error persistiendo merchant:', merchantRes.error?.message || 'desconocido');

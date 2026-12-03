@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Calculator, TrendingUp } from 'lucide-react';
 
-const MONTHLY_PLAN_COP = 150_000;
+const MONTHLY_PLAN_COP = 300_000;
 const CONSERVATIVE_RETURN_RATE = 0.18; // 18% conservador de clientes reactivados en enero
 
 function formatCop(value: number): string {
@@ -39,7 +39,7 @@ export function ArmeniaRoiCalculator() {
             </div>
             <h3 className="text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[#faf7f2]">
               ¿Cuántas visitas pagan tu mensualidad de{' '}
-              <span className="font-mono-tabular text-[#d4a373]">$150.000</span>?
+              <span className="font-mono-tabular text-[#d4a373]">$300.000</span>?
             </h3>
             <p className="text-sm text-zinc-400 mt-2 leading-relaxed">
               Ajusta el tráfico mensual de tu negocio y tu ticket promedio en COP.
@@ -128,7 +128,7 @@ export function ArmeniaRoiCalculator() {
             <p className="text-xs text-zinc-400 mt-1">
               Con solo {breakEvenVisits}{' '}
               {breakEvenVisits === 1 ? 'cliente que regrese' : 'clientes que regresen'} en el
-              mes cubres el 100% de Fidelizia ($150.000 COP).
+              mes cubres el 100% de Fidelizia ($300.000 COP).
             </p>
           </div>
 
@@ -149,7 +149,7 @@ export function ArmeniaRoiCalculator() {
               </span>
             </div>
             <p className="text-[11px] font-mono-tabular text-zinc-500">
-              Retorno estimado de {roiMultiplier}x sobre la mensualidad de $150.000 COP
+              Retorno estimado de {roiMultiplier}x sobre la mensualidad de $300.000 COP
             </p>
           </div>
 

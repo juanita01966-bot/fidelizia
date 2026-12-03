@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { applyRateLimit } from '@/lib/api/rate-limit';
 import { parseJsonBody, parseSearchParams } from '@/lib/api/validation';
 import { requireAuth } from '@/lib/auth/session';
+import { requireOperationalMerchant } from '@/lib/billing/access-guard';
 import { customerRepo, merchantRepo, reservationRepo } from '@/lib/repositories';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { CreateReservationSchema } from '@/types/domain';
@@ -72,6 +73,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const opCheck = await requireOperationalMerchant(merchant);
+    if (!opCheck.allowed) {
+      return opCheck.response;
+    }
+
     let customer = await customerRepo.findByPhone(supabase, merchant.id, customerPhone);
     if (!customer) {
       customer = await customerRepo.create(supabase, merchant.id, {
@@ -135,6 +141,11 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+    const opCheck = await requireOperationalMerchant(auth.session.merchantId, { client: supabase });
+    if (!opCheck.allowed) {
+      return opCheck.response;
+    }
+
     const existing = await reservationRepo.getById(
       supabase,
       auth.session.merchantId,

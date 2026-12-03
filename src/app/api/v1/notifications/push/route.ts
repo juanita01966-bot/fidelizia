@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { applyRateLimit } from '@/lib/api/rate-limit';
 import { parseJsonBody } from '@/lib/api/validation';
 import { requireAuth } from '@/lib/auth/session';
+import { requireOperationalMerchant } from '@/lib/billing/access-guard';
 import { merchantRepo, passRepo } from '@/lib/repositories';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import {
@@ -112,6 +113,11 @@ export async function POST(req: NextRequest) {
         { error: 'MERCHANT_NOT_FOUND', message: 'Comercio no encontrado' },
         { status: 404, headers: rateLimit.headers }
       );
+    }
+
+    const opCheck = await requireOperationalMerchant(merchant);
+    if (!opCheck.allowed) {
+      return opCheck.response;
     }
 
     const cleanTitle = title.trim();

@@ -71,6 +71,17 @@ export async function POST(req: NextRequest) {
     return parsed.response;
   }
 
+  // Zero-Trust RBAC: managers cannot create admin accounts
+  if (auth.session.role !== 'admin' && parsed.data.role === 'admin') {
+    return NextResponse.json(
+      {
+        error: 'FORBIDDEN_ROLE_ESCALATION',
+        message: 'Solo un administrador puede crear cuentas con rol de administrador.',
+      },
+      { status: 403 }
+    );
+  }
+
   try {
     const supabase = getSupabaseAdmin();
     const pinHash = await hashSecret(parsed.data.pin);
@@ -108,6 +119,40 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+
+    // Zero-Trust RBAC: managers cannot promote anyone to admin or modify existing admin accounts
+    if (auth.session.role !== 'admin') {
+      if (parsed.data.role === 'admin') {
+        return NextResponse.json(
+          {
+            error: 'FORBIDDEN_ROLE_ESCALATION',
+            message: 'Solo un administrador puede asignar el rol de administrador.',
+          },
+          { status: 403 }
+        );
+      }
+      const target = await employeeRepo.getById(
+        supabase,
+        auth.session.merchantId,
+        parsed.data.employeeId
+      );
+      if (!target) {
+        return NextResponse.json(
+          { error: 'EMPLOYEE_NOT_FOUND', message: 'Empleado no encontrado' },
+          { status: 404 }
+        );
+      }
+      if (target.role === 'admin') {
+        return NextResponse.json(
+          {
+            error: 'FORBIDDEN_ROLE_ESCALATION',
+            message: 'Solo un administrador puede modificar una cuenta de administrador.',
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const patch: Parameters<typeof employeeRepo.update>[3] = {};
     if (parsed.data.name !== undefined) patch.name = parsed.data.name;
     if (parsed.data.username !== undefined) patch.username = parsed.data.username;
@@ -149,6 +194,31 @@ export async function DELETE(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+
+    // Zero-Trust RBAC: managers cannot deactivate existing admin accounts
+    if (auth.session.role !== 'admin') {
+      const target = await employeeRepo.getById(
+        supabase,
+        auth.session.merchantId,
+        parsed.data.employeeId
+      );
+      if (!target) {
+        return NextResponse.json(
+          { error: 'EMPLOYEE_NOT_FOUND', message: 'Empleado no encontrado' },
+          { status: 404 }
+        );
+      }
+      if (target.role === 'admin') {
+        return NextResponse.json(
+          {
+            error: 'FORBIDDEN_ROLE_ESCALATION',
+            message: 'Solo un administrador puede desactivar una cuenta de administrador.',
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     await employeeRepo.deactivateOrDelete(
       supabase,
       auth.session.merchantId,

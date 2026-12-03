@@ -30,6 +30,10 @@ export type BusinessVerticalDb =
   | 'pets'
   | 'automotive'
   | 'custom';
+export type SubscriptionStatusDb = 'trialing' | 'active' | 'past_due' | 'suspended' | 'cancelled';
+export type BillingProviderDb = 'manual' | 'wompi' | 'simulator';
+export type BillingInvoiceStatusDb = 'pending' | 'paid' | 'failed' | 'void';
+export type SecurityAuditSeverityDb = 'info' | 'warn' | 'critical';
 
 export interface Database {
   public: {
@@ -59,6 +63,18 @@ export interface Database {
           card_gradient: Json;
           reward_milestones: Json;
           business_vertical: BusinessVerticalDb;
+          subscription_status: SubscriptionStatusDb;
+          plan_price_cop: number;
+          trial_ends_at: string;
+          current_period_end: string | null;
+          grace_until: string | null;
+          suspended_reason: string | null;
+          billing_provider: BillingProviderDb;
+          wompi_payment_source_id: string | null;
+          wompi_customer_email: string | null;
+          card_brand: string | null;
+          card_last4: string | null;
+          card_exp: string | null;
           is_active: boolean;
           created_at: string;
           updated_at: string;
@@ -87,6 +103,18 @@ export interface Database {
           card_gradient?: Json;
           reward_milestones?: Json;
           business_vertical?: BusinessVerticalDb;
+          subscription_status?: SubscriptionStatusDb;
+          plan_price_cop?: number;
+          trial_ends_at?: string;
+          current_period_end?: string | null;
+          grace_until?: string | null;
+          suspended_reason?: string | null;
+          billing_provider?: BillingProviderDb;
+          wompi_payment_source_id?: string | null;
+          wompi_customer_email?: string | null;
+          card_brand?: string | null;
+          card_last4?: string | null;
+          card_exp?: string | null;
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -483,6 +511,185 @@ export interface Database {
         };
         Update: Partial<Database['public']['Tables']['fraud_alerts']['Insert']>;
         Relationships: [];
+      };
+      billing_invoices: {
+        Row: {
+          id: string;
+          merchant_id: string;
+          reference: string;
+          amount_cop: number;
+          currency: string;
+          status: BillingInvoiceStatusDb;
+          provider: BillingProviderDb;
+          payment_method: string | null;
+          provider_tx_id: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          paid_at: string | null;
+          is_simulated: boolean;
+          recorded_by: string | null;
+          notes: string | null;
+          metadata: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          merchant_id: string;
+          reference: string;
+          amount_cop: number;
+          currency?: string;
+          status?: BillingInvoiceStatusDb;
+          provider?: BillingProviderDb;
+          payment_method?: string | null;
+          provider_tx_id?: string | null;
+          period_start?: string | null;
+          period_end?: string | null;
+          paid_at?: string | null;
+          is_simulated?: boolean;
+          recorded_by?: string | null;
+          notes?: string | null;
+          metadata?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['billing_invoices']['Insert']>;
+        Relationships: [
+          {
+            foreignKeyName: 'billing_invoices_merchant_id_fkey';
+            columns: ['merchant_id'];
+            isOneToOne: false;
+            referencedRelation: 'merchants';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      billing_events: {
+        Row: {
+          id: string;
+          provider: BillingProviderDb;
+          event_id: string;
+          event_type: string;
+          merchant_id: string | null;
+          invoice_id: string | null;
+          signature_verified: boolean;
+          payload: Json;
+          processed_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          provider: BillingProviderDb;
+          event_id: string;
+          event_type: string;
+          merchant_id?: string | null;
+          invoice_id?: string | null;
+          signature_verified?: boolean;
+          payload?: Json;
+          processed_at?: string;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['billing_events']['Insert']>;
+        Relationships: [
+          {
+            foreignKeyName: 'billing_events_merchant_id_fkey';
+            columns: ['merchant_id'];
+            isOneToOne: false;
+            referencedRelation: 'merchants';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'billing_events_invoice_id_fkey';
+            columns: ['invoice_id'];
+            isOneToOne: false;
+            referencedRelation: 'billing_invoices';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      master_auth_challenges: {
+        Row: {
+          id: string;
+          nonce_hash: string;
+          question_index: number;
+          ip_hash: string | null;
+          ua_hash: string | null;
+          expires_at: string;
+          used_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          nonce_hash: string;
+          question_index: number;
+          ip_hash?: string | null;
+          ua_hash?: string | null;
+          expires_at: string;
+          used_at?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['master_auth_challenges']['Insert']>;
+        Relationships: [];
+      };
+      auth_lockouts: {
+        Row: {
+          id: string;
+          scope: string;
+          subject_key: string;
+          failed_attempts: number;
+          locked_until: string | null;
+          last_failed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          scope: string;
+          subject_key: string;
+          failed_attempts?: number;
+          locked_until?: string | null;
+          last_failed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['auth_lockouts']['Insert']>;
+        Relationships: [];
+      };
+      security_audit_logs: {
+        Row: {
+          id: string;
+          actor_type: string;
+          actor_id: string | null;
+          merchant_id: string | null;
+          action: string;
+          severity: SecurityAuditSeverityDb;
+          ip_hash: string | null;
+          ua_hash: string | null;
+          details: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          actor_type: string;
+          actor_id?: string | null;
+          merchant_id?: string | null;
+          action: string;
+          severity?: SecurityAuditSeverityDb;
+          ip_hash?: string | null;
+          ua_hash?: string | null;
+          details?: Json;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['security_audit_logs']['Insert']>;
+        Relationships: [
+          {
+            foreignKeyName: 'security_audit_logs_merchant_id_fkey';
+            columns: ['merchant_id'];
+            isOneToOne: false;
+            referencedRelation: 'merchants';
+            referencedColumns: ['id'];
+          },
+        ];
       };
     };
     Views: Record<string, never>;

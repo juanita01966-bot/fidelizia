@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { applyRateLimit } from '@/lib/api/rate-limit';
+import { applyRateLimit, extractClientIp } from '@/lib/api/rate-limit';
 import { parseJsonBody } from '@/lib/api/validation';
+import { hashTelemetryIdentifier } from '@/lib/auth/master-crypto';
 import { verifyPin } from '@/lib/auth/password';
+import { requireOperationalMerchant } from '@/lib/billing/access-guard';
 import {
   employeeRepo,
   fraudAlertRepo,
@@ -9,6 +11,12 @@ import {
   PosRpcError,
   transactionRepo,
 } from '@/lib/repositories';
+import {
+  checkLockout,
+  clearLockout,
+  recordFailedAttempt,
+  writeSecurityAuditLog,
+} from '@/lib/security/lockout';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { triggerApplePassUpdate } from '@/lib/wallet/apple-wallet-service';
 import { syncGooglePassStamps } from '@/lib/wallet/google-wallet-service';
@@ -43,6 +51,34 @@ export async function POST(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+    const opCheck = await requireOperationalMerchant(merchantId, { client: supabase });
+    if (!opCheck.allowed) {
+      return opCheck.response;
+    }
+
+    const clientIp = extractClientIp(req);
+    const ipHash = hashTelemetryIdentifier(clientIp);
+    const uaHash = hashTelemetryIdentifier(req.headers.get('user-agent') ?? 'unknown');
+    const pinLockoutKey = `${merchantId}:${ipHash}`;
+
+    const existingLockout = await checkLockout('pos_pin', pinLockoutKey, { client: supabase });
+    if (existingLockout.locked) {
+      return NextResponse.json(
+        {
+          error: 'POS_PIN_LOCKED',
+          message: 'Demasiados intentos fallidos de PIN. Intenta nuevamente más tarde.',
+          retryAfterSeconds: existingLockout.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            ...rateLimit.headers,
+            'Retry-After': String(existingLockout.retryAfterSeconds),
+          },
+        }
+      );
+    }
+
     const candidates = await employeeRepo.listActiveAuthCandidates(supabase, merchantId);
 
     let matchedEmployee = null;
@@ -54,6 +90,40 @@ export async function POST(req: NextRequest) {
     }
 
     if (!matchedEmployee) {
+      const nextLockout = await recordFailedAttempt('pos_pin', pinLockoutKey, { client: supabase });
+      await writeSecurityAuditLog(
+        {
+          actorType: 'anonymous',
+          merchantId,
+          action: 'pos_scan_pin_failed',
+          severity: nextLockout.locked ? 'warn' : 'info',
+          ipHash,
+          uaHash,
+          details: {
+            failedAttempts: nextLockout.failedAttempts,
+            locked: nextLockout.locked,
+          },
+        },
+        { client: supabase }
+      );
+
+      if (nextLockout.locked) {
+        return NextResponse.json(
+          {
+            error: 'POS_PIN_LOCKED',
+            message: 'Demasiados intentos fallidos de PIN. Acceso bloqueado temporalmente.',
+            retryAfterSeconds: nextLockout.retryAfterSeconds,
+          },
+          {
+            status: 429,
+            headers: {
+              ...rateLimit.headers,
+              'Retry-After': String(nextLockout.retryAfterSeconds),
+            },
+          }
+        );
+      }
+
       const pinRateLimit = applyRateLimit(req, 'pos:scan-visit:bad-pin', {
         limit: 10,
         windowMs: 60_000,
@@ -67,6 +137,8 @@ export async function POST(req: NextRequest) {
         { status: 401, headers: rateLimit.headers }
       );
     }
+
+    await clearLockout('pos_pin', pinLockoutKey, { client: supabase });
 
     let scanResult;
     try {
@@ -83,6 +155,20 @@ export async function POST(req: NextRequest) {
       });
     } catch (rpcErr: unknown) {
       if (rpcErr instanceof PosRpcError) {
+        if (
+          rpcErr.code === 'SUBSCRIPTION_SUSPENDED' ||
+          rpcErr.message.includes('SUBSCRIPTION_SUSPENDED')
+        ) {
+          return NextResponse.json(
+            {
+              error: 'SUBSCRIPTION_SUSPENDED',
+              message: 'Servicio suspendido por falta de pago. Regulariza tu plan en /admin/billing.',
+              billingUrl: '/admin/billing',
+            },
+            { status: 402, headers: rateLimit.headers }
+          );
+        }
+
         if (rpcErr.fraudAlertType) {
           try {
             const targetPass = await passRepo.getBySerial(supabase, passSerialNumber, merchantId);

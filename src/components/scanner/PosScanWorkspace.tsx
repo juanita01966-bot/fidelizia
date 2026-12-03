@@ -59,6 +59,7 @@ export function PosScanWorkspace({ merchantSlug = 'cafe-canelo' }: { merchantSlu
   const [employees, setEmployees] = useState<PosEmployeeDto[]>([]);
   const [isLoadingContext, setIsLoadingContext] = useState(true);
   const [contextError, setContextError] = useState<string | null>(null);
+  const [isSubscriptionPaused, setIsSubscriptionPaused] = useState(false);
 
   const [selectedEmployee, setSelectedEmployee] = useState<PosEmployeeDto | null>(null);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
@@ -88,7 +89,11 @@ export function PosScanWorkspace({ merchantSlug = 'cafe-canelo' }: { merchantSlu
           `/api/v1/pos/context?merchantSlug=${encodeURIComponent(merchantSlug)}`,
           { signal: controller.signal, cache: 'no-store' }
         );
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 402) {
+          setIsSubscriptionPaused(true);
+          return;
+        }
         if (!res.ok || !data.success) {
           throw new Error(data.message || 'No se pudo cargar el comercio para este punto POS');
         }
@@ -204,7 +209,12 @@ export function PosScanWorkspace({ merchantSlug = 'cafe-canelo' }: { merchantSlu
         }),
       });
 
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({}));
+      if (res.status === 402) {
+        setIsTicketDialogOpen(false);
+        setIsSubscriptionPaused(true);
+        return;
+      }
       if (!res.ok) {
         throw new Error(resData.message || resData.error || 'Error al procesar escaneo en caja');
       }
@@ -267,7 +277,13 @@ export function PosScanWorkspace({ merchantSlug = 'cafe-canelo' }: { merchantSlu
         }),
       });
 
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({}));
+      if (res.status === 402) {
+        setIsManagerPinModalOpen(false);
+        setIsTicketDialogOpen(false);
+        setIsSubscriptionPaused(true);
+        return;
+      }
       if (!res.ok || !resData.success) {
         soundEngine.playFraudAlert();
         setManagerPinError(resData.message || 'PIN de Gerente inválido o sellos insuficientes');
@@ -319,6 +335,30 @@ export function PosScanWorkspace({ merchantSlug = 'cafe-canelo' }: { merchantSlu
         <div className="flex flex-col items-center gap-3 text-zinc-400 text-xs font-mono">
           <Loader2 className="w-7 h-7 animate-spin text-brand-400" />
           <span>Cargando terminal POS segura...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (isSubscriptionPaused) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-surface-200 border border-amber-500/35 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
+          <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-7 h-7 text-amber-400" />
+          </div>
+          <h1 className="text-lg font-bold text-white">Terminal POS Pausada</h1>
+          <p className="text-sm text-zinc-300 leading-relaxed">
+            Servicio pausado por renovación pendiente. Contacta al administrador del local.
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/admin/billing"
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-champagne hover:underline"
+            >
+              Acceso Administrador · Mi Plan →
+            </Link>
+          </div>
         </div>
       </div>
     );

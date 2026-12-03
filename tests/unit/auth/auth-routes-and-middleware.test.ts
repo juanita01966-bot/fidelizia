@@ -164,22 +164,18 @@ describe('Auth routes, /api/health, and Edge middleware', () => {
     expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0');
   });
 
-  it('GET /api/health returns 200 without leaking secrets and 503 when DB is unreachable', async () => {
-    setSupabaseAdminForTests(createAuthSupabaseMock({ healthError: null }));
+  it('GET /api/health returns minimal { status, timestamp } without DB probe or secret leaks', async () => {
     const okRes = await healthGet();
     expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('cache-control')).toContain('no-store');
     const okJson = await okRes.json();
+    expect(Object.keys(okJson).sort()).toEqual(['status', 'timestamp']);
     expect(okJson.status).toBe('ok');
-    expect(okJson.checks.database).toBe('connected');
+    expect(typeof okJson.timestamp).toBe('string');
+    expect(Number.isNaN(Date.parse(okJson.timestamp))).toBe(false);
+    expect(okJson).not.toHaveProperty('checks');
     expect(JSON.stringify(okJson)).not.toContain('service-role-test-key');
     expect(JSON.stringify(okJson)).not.toContain(TEST_SECRET);
-
-    setSupabaseAdminForTests(createAuthSupabaseMock({ healthError: new Error('timeout') }));
-    const badRes = await healthGet();
-    expect(badRes.status).toBe(503);
-    const badJson = await badRes.json();
-    expect(badJson.status).toBe('degraded');
-    expect(badJson.checks.database).toBe('unreachable');
   });
 
   it('middleware protects /admin/* and private APIs while allowing GET /api/v1/merchant/settings', async () => {
@@ -410,7 +406,7 @@ describe('Auth routes, /api/health, and Edge middleware', () => {
     expect(eleventhRes.status).toBe(429);
   });
 
-  it('sets protocol-aware Secure cookie flag (omitted on http://, set on https:// or x-forwarded-proto: https)', async () => {
+  it('always enforces Secure cookie flag in NODE_ENV=production regardless of x-forwarded-proto', async () => {
     const pinHash = await hashSecret('9999', 4);
     const mockClient = createAuthSupabaseMock({
       merchant: {
@@ -440,6 +436,7 @@ describe('Auth routes, /api/health, and Edge middleware', () => {
 
     vi.stubEnv('NODE_ENV', 'production');
     try {
+      // Even over plain http:// without x-forwarded-proto, production MUST force Secure
       const httpLoginRes = await loginPost(
         new NextRequest('http://127.0.0.1:3000/api/v1/auth/login', {
           method: 'POST',
@@ -448,7 +445,7 @@ describe('Auth routes, /api/health, and Edge middleware', () => {
         })
       );
       expect(httpLoginRes.status).toBe(200);
-      expect(httpLoginRes.headers.get('set-cookie')?.toLowerCase()).not.toContain('secure');
+      expect(httpLoginRes.headers.get('set-cookie')?.toLowerCase()).toContain('secure');
 
       const httpsProxyLoginRes = await loginPost(
         new NextRequest('http://127.0.0.1:3000/api/v1/auth/login', {
@@ -467,7 +464,7 @@ describe('Auth routes, /api/health, and Edge middleware', () => {
       const httpLogoutRes = await logoutPost(
         new NextRequest('http://127.0.0.1:3000/api/v1/auth/logout', { method: 'POST' })
       );
-      expect(httpLogoutRes.headers.get('set-cookie')?.toLowerCase()).not.toContain('secure');
+      expect(httpLogoutRes.headers.get('set-cookie')?.toLowerCase()).toContain('secure');
 
       const httpsLogoutRes = await logoutPost(
         new NextRequest('https://fidelizia.app/api/v1/auth/logout', { method: 'POST' })

@@ -386,70 +386,40 @@ export class FideliziaStore {
 
   private initStorage() {
     if (typeof window === 'undefined') return;
-    const stored = localStorage.getItem('fidelizia_store_v1');
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        this.merchant = { ...INITIAL_MERCHANT, ...(parsed.merchant || {}) };
-        this.locations = parsed.locations || this.locations;
-        this.employees = parsed.employees || this.employees;
-        this.customers = parsed.customers || this.customers;
-        this.passes = parsed.passes || this.passes;
-        this.transactions = parsed.transactions || this.transactions;
-        this.redemptions = parsed.redemptions || this.redemptions;
-        this.reviews = parsed.reviews || this.reviews;
-        this.reservations = parsed.reservations || this.reservations;
-        this.fraudAlerts = parsed.fraudAlerts || this.fraudAlerts;
-      } catch (err) {
-        console.error('Error parsing stored fidelizia state:', err);
-      }
-    } else {
-      this.persist();
+    // Security hardening: purge any legacy localStorage snapshot that previously stored PII
+    // (customers, employees, transactions, passes, fraudAlerts). State now lives strictly in memory.
+    try {
+      localStorage.removeItem('fidelizia_store_v1');
+    } catch {
+      // ignore storage errors
     }
   }
 
   private loadFromStorage() {
-    if (typeof window === 'undefined') return;
-    const stored = localStorage.getItem('fidelizia_store_v1');
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        this.merchant = { ...INITIAL_MERCHANT, ...(parsed.merchant || {}) };
-        this.locations = parsed.locations || this.locations;
-        this.employees = parsed.employees || this.employees;
-        this.customers = parsed.customers || this.customers;
-        this.passes = parsed.passes || this.passes;
-        this.transactions = parsed.transactions || this.transactions;
-        this.redemptions = parsed.redemptions || this.redemptions;
-        this.reviews = parsed.reviews || this.reviews;
-        this.reservations = parsed.reservations || this.reservations;
-        this.fraudAlerts = parsed.fraudAlerts || this.fraudAlerts;
-      } catch {
-        // ignore
-      }
-    }
+    // Intentionally a no-op: PII is never hydrated from localStorage.
   }
 
   private persist() {
     if (typeof window === 'undefined') return;
-    const state = {
-      merchant: this.merchant,
-      locations: this.locations,
-      employees: this.employees,
-      customers: this.customers,
-      passes: this.passes,
-      transactions: this.transactions,
-      redemptions: this.redemptions,
-      reviews: this.reviews,
-      reservations: this.reservations,
-      fraudAlerts: this.fraudAlerts,
-    };
+    // Security hardening: never persist customers, employees, transactions, passes, or fraudAlerts
+    // to localStorage. Only notify same-origin tabs via BroadcastChannel.
     try {
-      localStorage.setItem('fidelizia_store_v1', JSON.stringify(state));
       this.channel?.postMessage({ type: 'STORE_MUTATED' });
-    } catch (err) {
-      console.warn('LocalStorage persist error:', err);
+    } catch {
+      // ignore BroadcastChannel errors
     }
+  }
+
+  public clearSensitiveMemory() {
+    this.customers = [];
+    this.employees = [];
+    this.transactions = [];
+    this.passes = [];
+    this.fraudAlerts = [];
+    this.redemptions = [];
+    this.reviews = [];
+    this.reservations = [];
+    this.notify();
   }
 
   public subscribe(listener: () => void): () => void {

@@ -60,6 +60,7 @@ export default function JoinPage() {
 
   const [merchant, setMerchant] = useState<Merchant>(INITIAL_MERCHANT);
   const [merchantNotFound, setMerchantNotFound] = useState(false);
+  const [isProgramMaintenance, setIsProgramMaintenance] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -95,10 +96,17 @@ export default function JoinPage() {
           setMerchantNotFound(true);
           return;
         }
+        if (res.status === 402) {
+          setIsProgramMaintenance(true);
+          return;
+        }
         if (!res.ok) return;
         const data = await res.json();
         if (data?.merchant) {
           setMerchant(data.merchant as Merchant);
+        }
+        if (data?.billingAccess && data.billingAccess.allowed === false) {
+          setIsProgramMaintenance(true);
         }
       })
       .catch(() => {
@@ -174,7 +182,11 @@ export default function JoinPage() {
         }),
       });
 
-      const resJson = await response.json();
+      const resJson = await response.json().catch(() => ({}));
+      if (response.status === 402) {
+        setIsProgramMaintenance(true);
+        return;
+      }
       if (!response.ok || !resJson.success) {
         toast.error('No pudimos completar tu registro', {
           description: resJson.message || 'Verifica los campos e intenta de nuevo.',
@@ -224,6 +236,22 @@ export default function JoinPage() {
           <Link href="/" className="text-xs font-mono text-champagne hover:underline inline-block pt-2">
             Ir al inicio →
           </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isProgramMaintenance) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-surface-200 border border-white/10 rounded-2xl p-8 text-center space-y-3 shadow-xl">
+          <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
+            <Sparkles className="w-5 h-5 text-champagne" />
+          </div>
+          <h1 className="text-lg font-bold text-white">Programa temporalmente en mantenimiento</h1>
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Estamos realizando ajustes en nuestro club de beneficios. Por favor intenta nuevamente más tarde.
+          </p>
         </div>
       </div>
     );

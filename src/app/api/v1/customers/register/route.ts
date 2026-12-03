@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { applyRateLimit } from '@/lib/api/rate-limit';
 import { parseJsonBody } from '@/lib/api/validation';
+import { requireOperationalMerchant } from '@/lib/billing/access-guard';
 import { customerRepo, merchantRepo, passRepo } from '@/lib/repositories';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { CustomerRegisterSchema } from '@/types/domain';
@@ -54,6 +55,11 @@ export async function POST(req: NextRequest) {
         { error: 'MERCHANT_NOT_FOUND', message: 'Comercio no encontrado o inactivo' },
         { status: 404, headers: rateLimit.headers }
       );
+    }
+
+    const opCheck = await requireOperationalMerchant(merchant);
+    if (!opCheck.allowed) {
+      return opCheck.response;
     }
 
     const existingCustomer = await customerRepo.findByPhone(supabase, merchant.id, phone);

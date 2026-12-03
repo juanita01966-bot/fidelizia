@@ -1,4 +1,18 @@
-export { merchantRepo, type LocationInput } from './merchantRepo';
+export {
+  merchantRepo,
+  mapMerchantRow,
+  toPublicMerchantSettings,
+  type LocationInput,
+} from './merchantRepo';
+export {
+  billingRepo,
+  type CreateBillingInvoiceInput,
+  type UpdateBillingInvoiceInput,
+  type RecordBillingEventInput,
+  type UpdateMerchantSubscriptionInput,
+  type UpdatePaymentSourceInput,
+  type CreateSecurityAuditLogInput,
+} from './billingRepo';
 export {
   customerRepo,
   computeTierForRedemptions,

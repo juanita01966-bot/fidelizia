@@ -303,7 +303,25 @@ function classifyGoogleDeliveryError(errorText?: string): string | undefined {
   return errorText;
 }
 
+function isPublicDemoEnabled(): boolean {
+  const raw = process.env.ALLOW_PUBLIC_DEMO?.trim().toLowerCase();
+  if (process.env.NODE_ENV === 'production') {
+    return raw === 'true';
+  }
+  return raw !== 'false';
+}
+
 export async function POST(req: NextRequest) {
+  if (!isPublicDemoEnabled()) {
+    return NextResponse.json(
+      {
+        error: 'PUBLIC_DEMO_DISABLED',
+        message: 'El aprovisionamiento demo público está deshabilitado en este entorno.',
+      },
+      { status: 403 }
+    );
+  }
+
   const parsed = await parseJsonBody(req, DemoRequestSchema);
   if (!parsed.success) {
     return parsed.response;

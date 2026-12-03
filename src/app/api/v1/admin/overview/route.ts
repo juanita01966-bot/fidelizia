@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/session';
+import { evaluateMerchantAccess } from '@/lib/billing/access-guard';
 import {
   customerRepo,
   employeeRepo,
@@ -64,6 +65,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       merchant,
+      billingAccess: evaluateMerchantAccess(merchant),
       locations,
       customers: custData.customers,
       passes: sanitizedPasses,

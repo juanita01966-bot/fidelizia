@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { applyRateLimit } from '@/lib/api/rate-limit';
+import { requireOperationalMerchant } from '@/lib/billing/access-guard';
 import { employeeRepo, merchantRepo } from '@/lib/repositories';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 
@@ -28,10 +29,21 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const [locations, employees] = await Promise.all([
+    const opCheck = await requireOperationalMerchant(merchant);
+    if (!opCheck.allowed) {
+      return opCheck.response;
+    }
+
+    const [locations, rawEmployees] = await Promise.all([
       merchantRepo.listLocations(supabase, merchant.id, true),
       employeeRepo.listByMerchant(supabase, merchant.id, true),
     ]);
+
+    const employees = rawEmployees.map((emp) => ({
+      id: emp.id,
+      name: emp.name,
+      role: emp.role,
+    }));
 
     return NextResponse.json(
       {

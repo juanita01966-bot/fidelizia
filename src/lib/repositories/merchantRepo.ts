@@ -1,6 +1,7 @@
 import type { SupabaseAdminClient } from '@/lib/supabase/server';
 import type { Database, Json } from '@/types/database';
 import type {
+  BillingProvider,
   BusinessVerticalId,
   CardGradientConfig,
   CardMorphology,
@@ -9,7 +10,9 @@ import type {
   LoyaltyProgramMode,
   Merchant,
   MerchantSettingsInput,
+  PublicMerchantSettings,
   RewardMilestone,
+  SubscriptionStatus,
   TierConfig,
 } from '@/types/domain';
 
@@ -52,7 +55,39 @@ export function mapMerchantRow(row: MerchantRow): Merchant {
     },
     reward_milestones: (row.reward_milestones as unknown as RewardMilestone[] | undefined) ?? [],
     business_vertical: (row.business_vertical as BusinessVerticalId | undefined) ?? 'custom',
+    subscription_status: (row.subscription_status as SubscriptionStatus | undefined) ?? 'trialing',
+    plan_price_cop: typeof row.plan_price_cop === 'number' ? row.plan_price_cop : 300000,
+    trial_ends_at:
+      row.trial_ends_at ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    current_period_end: row.current_period_end ?? null,
+    grace_until: row.grace_until ?? null,
+    suspended_reason: row.suspended_reason ?? null,
+    billing_provider: (row.billing_provider as BillingProvider | undefined) ?? 'manual',
+    wompi_payment_source_id: row.wompi_payment_source_id ?? null,
+    wompi_customer_email: row.wompi_customer_email ?? null,
+    card_brand: row.card_brand ?? null,
+    card_last4: row.card_last4 ? row.card_last4.trim() : null,
+    card_exp: row.card_exp ?? null,
   };
+}
+
+/**
+ * Safe public projection of Merchant settings: strips user_id, Wompi tokens,
+ * billing credentials, card metadata, and internal suspension notes.
+ */
+export function toPublicMerchantSettings(merchant: Merchant): PublicMerchantSettings {
+  const {
+    user_id: _userId,
+    wompi_payment_source_id: _wompiPaymentSourceId,
+    wompi_customer_email: _wompiCustomerEmail,
+    card_brand: _cardBrand,
+    card_last4: _cardLast4,
+    card_exp: _cardExp,
+    billing_provider: _billingProvider,
+    suspended_reason: _suspendedReason,
+    ...publicFields
+  } = merchant;
+  return publicFields;
 }
 
 export const merchantRepo = {
@@ -87,6 +122,33 @@ export const merchantRepo = {
       throw new Error(`[merchantRepo.getById] ${error.message}`);
     }
     return data ? mapMerchantRow(data) : null;
+  },
+
+  async getByIdForMaster(client: SupabaseAdminClient, merchantId: string): Promise<Merchant | null> {
+    if (!merchantId) return null;
+
+    const { data, error } = await client
+      .from('merchants')
+      .select('*')
+      .eq('id', merchantId)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`[merchantRepo.getByIdForMaster] ${error.message}`);
+    }
+    return data ? mapMerchantRow(data) : null;
+  },
+
+  async listAllForMaster(client: SupabaseAdminClient): Promise<Merchant[]> {
+    const { data, error } = await client
+      .from('merchants')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new Error(`[merchantRepo.listAllForMaster] ${error.message}`);
+    }
+    return (data ?? []).map(mapMerchantRow);
   },
 
   async updateSettings(

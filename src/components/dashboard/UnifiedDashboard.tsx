@@ -65,7 +65,8 @@ import {
   LoyaltyProgramMode,
   CardMorphology,
   CardGradientConfig,
-  RewardMilestone
+  RewardMilestone,
+  MerchantAccessState,
 } from '@/types/domain';
 import { LivePassPreview } from '@/components/passes/LivePassPreview';
 import {
@@ -118,6 +119,7 @@ export function UnifiedDashboard() {
   const [reservations, setReservations] = useState(store.reservations.slice(0, 0));
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [merchant, setMerchant] = useState(store.merchant);
+  const [billingAccess, setBillingAccess] = useState<MerchantAccessState | null>(null);
 
   // Filtro de Rangos en Clientes
   const [tierFilter, setTierFilter] = useState<LoyaltyTier | 'all'>('all');
@@ -365,6 +367,9 @@ export function UnifiedDashboard() {
         setTargetSecurityEmployeeId((prev) => prev || session.userId || data.employees[0]?.id || '');
       }
 
+      if (data.billingAccess) {
+        setBillingAccess(data.billingAccess as MerchantAccessState);
+      }
       if (data.merchant) {
         setMerchant(data.merchant);
         if (syncMerchant) {
@@ -1315,6 +1320,35 @@ export function UnifiedDashboard() {
               </div>
               {!isAdmin && <Lock className="w-3 h-3 text-amber-500" />}
             </button>
+
+            {/* 6. Mi Plan y Facturación */}
+            <Link
+              href="/admin/billing"
+              onClick={() => setIsMobileNavOpen(false)}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-md transition-colors text-zinc-300 hover:bg-champagne/10 hover:text-champagne border border-transparent hover:border-champagne/25"
+            >
+              <div className="flex items-center gap-2.5">
+                <CreditCard className="w-4 h-4 text-champagne" />
+                <span>Mi Plan & Facturación</span>
+              </div>
+              {billingAccess && billingAccess.mode !== 'active' && (
+                <span
+                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                    billingAccess.mode === 'suspended'
+                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                      : billingAccess.mode === 'grace'
+                        ? 'bg-orange-500/20 text-orange-300 border-orange-500/30'
+                        : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                  }`}
+                >
+                  {billingAccess.mode === 'suspended'
+                    ? 'Pausado'
+                    : billingAccess.mode === 'grace'
+                      ? 'Gracia'
+                      : 'Trial'}
+                </span>
+              )}
+            </Link>
           </nav>
         </div>
 
@@ -1340,6 +1374,41 @@ export function UnifiedDashboard() {
       {/* ÁREA DE CONTENIDO PRINCIPAL */}
       {/* ============================================================== */}
       <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        {billingAccess && billingAccess.mode !== 'active' && (
+          <div
+            className={`mb-6 rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              billingAccess.mode === 'suspended'
+                ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                : billingAccess.mode === 'grace'
+                  ? 'bg-orange-500/10 border-orange-500/35 text-orange-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-100'
+            }`}
+          >
+            <div className="flex items-start gap-2.5 text-xs">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  {billingAccess.mode === 'suspended'
+                    ? 'Suscripción suspendida: POS, registros y envíos push pausados.'
+                    : billingAccess.mode === 'grace'
+                      ? `Período de gracia activo (${billingAccess.daysRemaining ?? 0} día(s) restantes).`
+                      : `Prueba gratuita activa · ${billingAccess.daysRemaining ?? 0} día(s) restantes.`}
+                </p>
+                <p className="opacity-85 mt-0.5">
+                  {billingAccess.mode === 'suspended'
+                    ? 'Renueva tu plan mensual ($300.000 COP) para reactivar el servicio inmediatamente.'
+                    : 'Vincula tu tarjeta o renueva tu plan para mantener tu programa sin interrupciones.'}
+                </p>
+              </div>
+            </div>
+            <Link href="/admin/billing" className="shrink-0">
+              <Button variant="champagne" size="sm" className="text-xs">
+                <CreditCard className="w-3.5 h-3.5" />
+                {billingAccess.mode === 'suspended' ? 'Renovar Ahora' : 'Ver Mi Plan'}
+              </Button>
+            </Link>
+          </div>
+        )}
         {/* ============================================================== */}
         {/* TAB 1: OVERVIEW / TABLERO OPERATIVO */}
         {/* ============================================================== */}

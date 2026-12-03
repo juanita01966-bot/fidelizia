@@ -84,13 +84,13 @@ export async function requireAuth(
 }
 
 function resolveCookieSecure(req?: NextRequest | Request): boolean {
+  if (process.env.NODE_ENV === 'production') {
+    return true;
+  }
   if (req) {
-    const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-    if (forwardedProto === 'https') return true;
-    if (forwardedProto === 'http') return false;
     return req.url.toLowerCase().startsWith('https://');
   }
-  return process.env.NODE_ENV === 'production';
+  return false;
 }
 
 export function setSessionCookie(

@@ -648,7 +648,7 @@ function LandingContent() {
                         </span>
                         <div className="mt-2.5 flex items-baseline gap-2">
                           <span className="font-mono-tabular text-3xl sm:text-4xl font-bold text-[#faf7f2] tracking-tight">
-                            $150.000
+                            $300.000
                           </span>
                           <span className="text-xs font-mono-tabular text-zinc-400">
                             COP / mes

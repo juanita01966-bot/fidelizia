@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { applyRateLimit } from '@/lib/api/rate-limit';
 import { parseJsonBody } from '@/lib/api/validation';
 import { requireAuth } from '@/lib/auth/session';
-import { customerRepo, merchantRepo, passRepo } from '@/lib/repositories';
+import { evaluateMerchantAccess, requireOperationalMerchant } from '@/lib/billing/access-guard';
+import { customerRepo, merchantRepo, passRepo, toPublicMerchantSettings } from '@/lib/repositories';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { triggerApplePassUpdate } from '@/lib/wallet/apple-wallet-service';
 import { updateGoogleLoyaltyClassDesign } from '@/lib/wallet/google-wallet-service';
@@ -37,7 +38,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        merchant,
+        merchant: toPublicMerchantSettings(merchant),
+        billingAccess: evaluateMerchantAccess(merchant),
         locations,
       },
       { status: 200, headers: rateLimit.headers }
@@ -70,6 +72,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+    const opCheck = await requireOperationalMerchant(auth.session.merchantId, { client: supabase });
+    if (!opCheck.allowed) {
+      return opCheck.response;
+    }
+
     const updatedMerchant = await merchantRepo.updateSettings(
       supabase,
       auth.session.merchantId,
@@ -112,7 +119,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        merchant: updatedMerchant,
+        merchant: toPublicMerchantSettings(updatedMerchant),
+        billingAccess: evaluateMerchantAccess(updatedMerchant),
         locations,
         supabaseSync: true,
         googleWalletSync: googleResult.success,

@@ -42,6 +42,36 @@ export type BusinessVerticalId =
   | 'automotive'
   | 'custom';
 
+export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'suspended' | 'cancelled';
+export type BillingProvider = 'manual' | 'wompi' | 'simulator';
+export type BillingInvoiceStatus = 'pending' | 'paid' | 'failed' | 'void';
+export type SecurityAuditSeverity = 'info' | 'warn' | 'critical';
+
+export type MerchantAccessMode = 'active' | 'trialing' | 'grace' | 'suspended';
+export type MerchantAccessCode =
+  | 'OK'
+  | 'TRIAL_ACTIVE'
+  | 'GRACE_PERIOD'
+  | 'TRIAL_EXPIRED'
+  | 'GRACE_EXPIRED'
+  | 'SUBSCRIPTION_SUSPENDED'
+  | 'SUBSCRIPTION_CANCELLED'
+  | 'MERCHANT_INACTIVE';
+
+export interface MerchantAccessState {
+  allowed: boolean;
+  mode: MerchantAccessMode;
+  status: SubscriptionStatus;
+  code: MerchantAccessCode;
+  httpStatus: 200 | 402;
+  daysRemaining: number | null;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  graceEndsAt: string | null;
+  bannerSeverity: 'none' | 'info' | 'warning' | 'error';
+  reason: string | null;
+}
+
 export type Merchant = Omit<
   Database['public']['Tables']['merchants']['Row'],
   | 'tier_config'
@@ -54,6 +84,18 @@ export type Merchant = Omit<
   | 'card_gradient'
   | 'reward_milestones'
   | 'business_vertical'
+  | 'subscription_status'
+  | 'plan_price_cop'
+  | 'trial_ends_at'
+  | 'current_period_end'
+  | 'grace_until'
+  | 'suspended_reason'
+  | 'billing_provider'
+  | 'wompi_payment_source_id'
+  | 'wompi_customer_email'
+  | 'card_brand'
+  | 'card_last4'
+  | 'card_exp'
 > & {
   tier_config?: TierConfig;
   preconfigured_rewards?: [string, string, string];
@@ -65,7 +107,37 @@ export type Merchant = Omit<
   card_gradient?: CardGradientConfig;
   reward_milestones?: RewardMilestone[];
   business_vertical?: BusinessVerticalId;
+  subscription_status?: SubscriptionStatus;
+  plan_price_cop?: number;
+  trial_ends_at?: string;
+  current_period_end?: string | null;
+  grace_until?: string | null;
+  suspended_reason?: string | null;
+  billing_provider?: BillingProvider;
+  wompi_payment_source_id?: string | null;
+  wompi_customer_email?: string | null;
+  card_brand?: string | null;
+  card_last4?: string | null;
+  card_exp?: string | null;
 };
+
+export type PublicMerchantSettings = Omit<
+  Merchant,
+  | 'user_id'
+  | 'wompi_payment_source_id'
+  | 'wompi_customer_email'
+  | 'card_brand'
+  | 'card_last4'
+  | 'card_exp'
+  | 'billing_provider'
+  | 'suspended_reason'
+>;
+
+export type BillingInvoice = Database['public']['Tables']['billing_invoices']['Row'];
+export type BillingEvent = Database['public']['Tables']['billing_events']['Row'];
+export type MasterAuthChallenge = Database['public']['Tables']['master_auth_challenges']['Row'];
+export type AuthLockout = Database['public']['Tables']['auth_lockouts']['Row'];
+export type SecurityAuditLog = Database['public']['Tables']['security_audit_logs']['Row'];
 export type Location = Database['public']['Tables']['locations']['Row'];
 export type Employee = Omit<
   Database['public']['Tables']['employees']['Row'],

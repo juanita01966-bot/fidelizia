@@ -11,6 +11,7 @@ import {
   BellRing,
   Calendar,
   Settings,
+  Receipt,
   QrCode,
   Sparkles,
   ExternalLink,
@@ -51,6 +52,7 @@ export function AdminNavbar() {
     { href: '/admin/notifications', label: 'Push Wallet', icon: BellRing, adminOnly: false },
     { href: '/admin/bookings', label: 'Reservas', icon: Calendar, adminOnly: false },
     { href: '/admin/settings', label: 'Ajustes Local', icon: Settings, adminOnly: true },
+    { href: '/admin/billing', label: 'Mi Plan', icon: Receipt, adminOnly: true },
   ].filter((item) => !item.adminOnly || canAccessSensitive);
 
   const handleLogout = async () => {
